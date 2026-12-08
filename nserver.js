@@ -45,6 +45,7 @@ const SRV = (() => {
     if (busy) { again = true; return; }
     busy = true; let n = 0, err = '';
     try {
+      if (typeof ORE !== 'undefined') await ORE.firmaSalvata();      // scarica nel telefono la firma salvata sul server, così vale anche offline
       do {
         again = false;
         for (const t0 of await tAll()) {
@@ -63,6 +64,7 @@ const SRV = (() => {
             if (b) { await put(cart, c0.name.replace(/^collage_/, 'scontrini' + (t0.sfx || '') + '_'), b); n++; await mutate(t0.id, x => { const c = x.collages.find(k => k.key === c0.key); if (c) c.sv = true; }); }
           }
         }
+        if (typeof ORE !== 'undefined') await ORE.firmaInvia();
         if (typeof MESE !== 'undefined') n += await MESE.sync(put);
       } while (again);
     } catch (e) { err = e.message; }

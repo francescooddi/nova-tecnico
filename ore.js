@@ -5,6 +5,32 @@
 
 const ORE = (() => {
   const ME = () => (typeof AUTH !== 'undefined' && AUTH.user()) || { username: '', name: 'Tecnico' };
+  // ---------- firma del tecnico ----------
+  // Firma salvata: file firma.png nella cartella del tecnico sul server (copia anche nel telefono). Se c'è, si usa in automatico.
+  const fKey = () => 'ftec:' + ME().username, fFlag = () => 'tec_fsv_' + ME().username;
+  const fDir = () => 'Tecnici/' + (ME().folder || clean(ME().name));
+  const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  let fControllata = false;
+  async function firmaSalvata() {
+    let b = await bGet(fKey());
+    if (!b && !fControllata && SRV.on() && navigator.onLine) {
+      try {
+        const r = await SRV.call('/api/file?path=' + encodeURIComponent(fDir() + '/firma.png'), { timeout: 8000 });
+        b = new Blob([await r.arrayBuffer()], { type: 'image/png' }); await bPut(fKey(), b); lsSet(fFlag(), '1'); fControllata = true;
+      } catch (e) { if (e.status === 404) fControllata = true; }
+    }
+    return b || null;
+  }
+  async function firmaInvia() {                      // porta sul server la firma salvata, se non c'è ancora
+    if (lsGet(fFlag()) !== '0' || !SRV.on() || !navigator.onLine) return;
+    const b = await bGet(fKey()); if (!b) return;
+    try { await SRV.put(fDir(), 'firma.png', b); lsSet(fFlag(), '1'); } catch (e) { if (e.status === 403) lsSet(fFlag(), '1'); }
+  }
+  async function firmaSalva(blob) {
+    await bPut(fKey(), blob); lsSet(fFlag(), '0'); fControllata = true;
+    await firmaInvia();
+  }
   const NOTE = ['Travel', 'Installation', 'Supervision', 'Programming', 'Debugging', 'Site survey', 'Other'];
   const PER_PAGINA = 10;
   const H = 841.89;
@@ -108,6 +134,7 @@ const ORE = (() => {
     if (!t) { ui.view = 'home'; return viewHome(); }
     if (ensure(t)) await tPut(t);
     const o = t.ore, firmata = !!o.firma, fosber = o.layout === 'fosber';
+    const fs = await firmaSalvata(), ft = o.firmaTec ? await bGet(o.firmaTec) : null;
     return `<h1>⏱ Ore di lavoro</h1>
     <small>${esc(t.name)} · ${t.rtype === 'nova' ? 'modello Nova' : 'modello Fosber'}</small>
     <div class="box">
@@ -126,6 +153,12 @@ const ORE = (() => {
     </div>
     ${o.giorni.map(cardGiorno).join('')}
 <button class="sec" data-act="oreday">+ Aggiungi giorno</button>
+    <div class="box">
+      <small>Firma del tecnico</small>
+      ${fs ? `<div class="sigprev"><img src="${thumb(fs)}" alt="Firma"></div><small>Firma salvata: viene usata in automatico.</small>` : ft ? `<div class="sigprev"><img src="${thumb(ft)}" alt="Firma"></div>` : '<small>Non ancora firmato.</small>'}
+      ${fs ? '' : `<button data-act="oretfirma">✍️ ${ft ? 'Rifai la firma del tecnico' : 'Firma del tecnico'}</button>`}
+      ${!fs && ft ? '<button class="sec" data-act="oresalvafirma">💾 Salva come mia firma permanente</button>' : ''}
+    </div>
     <div class="box">
       <small>Firma del cliente</small>
       ${firmata ? `<div class="sigprev"><img src="${await sigUrl(o.firma)}" alt="Firma"></div><small>Data firma: ${fmtData(o.dataFirma)}</small>` : '<small>Non ancora firmato.</small>'}
@@ -165,11 +198,11 @@ const ORE = (() => {
   // ---------- finestre a tutto schermo ----------
   const blocca = on => { document.body.style.overflow = on ? 'hidden' : ''; };
 
-  function chiediFirma() {
+  function chiediFirma(titolo) {
     return new Promise(resolve => {
       const ov = document.createElement('div');
       ov.className = 'ov';
-      ov.innerHTML = `<div class="fbox"><h1>Firma del cliente</h1><small>Firma nel riquadro con il dito.</small>
+      ov.innerHTML = `<div class="fbox"><h1>${titolo || 'Firma del cliente'}</h1><small>Firma nel riquadro con il dito.</small>
         <canvas id="sigc"></canvas>
         <div class="row"><button class="sec" id="sgClr">Cancella</button><button class="sec" id="sgNo">Annulla</button></div>
         <button id="sgOk">Conferma firma</button></div>`;
@@ -244,7 +277,8 @@ const ORE = (() => {
     const fBI = await out.embedFont(StandardFonts.HelveticaBoldOblique);
     const fR = await out.embedFont(StandardFonts.Helvetica);
     const sig = o.firma ? await out.embedPng(await (await bGet(o.firma)).arrayBuffer()) : null;
-    const sigLore = o.tecnicoUser === 'lpietrini' ? await out.embedPng(await carica('firma_lore.png')) : null;
+    const fT = (await firmaSalvata()) || (o.firmaTec ? await bGet(o.firmaTec) : null);
+    const sigTec = fT ? await out.embedPng(await fT.arrayBuffer()) : null;
     const nero = rgb(0, 0, 0), bianco = rgb(1, 1, 1);
     const giorni = o.giorni, pagine = Math.max(1, Math.ceil(giorni.length / PER_PAGINA));
     const tecnici = [o.tecnicoNome || ME().name, ...o.extra].join(', ');
@@ -292,18 +326,14 @@ const ORE = (() => {
         box(413, o.safety === 'ok'); box(530.5, o.safety === 'notok');
       }
 
-      // firma del tecnico: nel modello c'è quella di Francesco; per Lorenzo la sostituisco
-      if (o.tecnicoUser !== 'foddi') {
+      // firma del tecnico: copro quella stampata nel modello e metto quella salvata o fatta a schermo
+      {
         pg.drawRectangle({ x: 112, y: H - (465.7 + dy), width: 95, height: 28.2, color: bianco });
         pg.drawRectangle({ x: 112, y: H - (469.3 + dy), width: 95, height: 2.0, color: bianco });
-        if (sigLore) {
-          const maxW = 90, maxH = 27.5, k = Math.min(maxW / sigLore.width, maxH / sigLore.height);
-          const w = sigLore.width * k, h = sigLore.height * k;
-          pg.drawImage(sigLore, { x: 159 - w / 2, y: H - (465 + dy) + (maxH - h) / 2 - 0.5, width: w, height: h });
-        } else {
-          const nm = pulisci(o.tecnicoNome || ''); let sz = 11;
-          while (sz > 6 && fBI.widthOfTextAtSize(nm, sz) > 88) sz -= 0.25;
-          pg.drawText(nm, { x: 159 - fBI.widthOfTextAtSize(nm, sz) / 2, y: H - (459 + dy), size: sz, font: fBI, color: rgb(0.04, 0.04, 0.35) });
+        if (sigTec) {
+          const maxW = 90, maxH = 27.5, k = Math.min(maxW / sigTec.width, maxH / sigTec.height);
+          const w = sigTec.width * k, h = sigTec.height * k;
+          pg.drawImage(sigTec, { x: 159 - w / 2, y: H - (465 + dy) + (maxH - h) / 2 - 0.5, width: w, height: h });
         }
       }
       // data e firma del cliente
@@ -388,7 +418,9 @@ const ORE = (() => {
     },
     async orefirma() {
       const oggi = iso(new Date());                    // la data è quella del momento in cui si preme il tasto
-      const png = await chiediFirma();
+      const t0 = await tGet(ui.oid);
+      if (!(await firmaSalvata()) && !(t0.ore && t0.ore.firmaTec)) { ui.msg = 'Prima firma il tecnico (riquadro «Firma del tecnico»), poi il cliente.'; return; }
+      const png = await chiediFirma('Firma del cliente');
       if (!png) return false;
       const id = ui.oid, key = `${id}/firma`;
       await bPut(key, png);
@@ -397,6 +429,20 @@ const ORE = (() => {
       try { await esporta(id); } catch (e) { ui.msg = 'Errore PDF: ' + (e.message || e); }
       busy(false);
     },
+    async oretfirma() {
+      const png = await chiediFirma('Firma del tecnico');
+      if (!png) return false;
+      const key = `${ui.oid}/firmaT`;
+      await bPut(key, png);
+      await upd(o => { o.firmaTec = key; });
+    },
+    async oresalvafirma() {
+      const t = await tGet(ui.oid), b = t.ore && t.ore.firmaTec ? await bGet(t.ore.firmaTec) : null;
+      if (!b) return;
+      if (!confirm('Salvare questa firma come tua firma permanente? Verrà usata in automatico su tutti i documenti e non potrai più cambiarla da qui.')) return false;
+      await firmaSalva(b);
+      ui.msg = 'Firma salvata nella tua cartella: da ora viene usata in automatico.';
+    },
     async orepdf() {
       busy(true);
       try { await esporta(ui.oid); } catch (e) { ui.msg = 'Errore PDF: ' + (e.message || e); }
@@ -404,5 +450,5 @@ const ORE = (() => {
     }
   };
 
-  return { view, actions, ensure, minutiGiorno: minuti, mostraPdf };
+  return { view, actions, ensure, minutiGiorno: minuti, mostraPdf, chiediFirma, firmaSalvata, firmaSalva, firmaInvia };
 })();

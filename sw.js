@@ -1,5 +1,5 @@
-const V = 'nova-tecnico-v1';
-const FILES = ['./', './index.html', './app.js', './ore.js', './mensile.js', './auth.js', './nserver.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './firma_lore.png', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const V = 'nova-tecnico-v6';
+const FILES = ['./', './index.html', './app.js', './ore.js', './mensile.js', './auth.js', './nserver.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });

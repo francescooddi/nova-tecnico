@@ -385,6 +385,11 @@ const periodo = (a, b) => { const x = pD(a), y = pD(b); return a === b ? `${x.ge
 const RT = { none: 'Nessuno', fosber: 'Fosber', nova: 'Nova' };
 const rtGet = uid => { try { return localStorage.getItem('tec_rt_' + uid) || 'fosber'; } catch { return 'fosber'; } };
 const rtSet = (uid, v) => { try { localStorage.setItem('tec_rt_' + uid, v); } catch {} };
+// tipo di trasferta (Italia / EU / Extra EU): scelto all'avvio, poi viaggia con le ore importate nel resoconto mensile
+const TT = { ita: 'Italia', eu: 'EU', noeu: 'Extra EU' };
+const ttGet = uid => { try { return localStorage.getItem('tec_tt_' + uid) || ''; } catch { return ''; } };
+const ttSet = (uid, v) => { try { localStorage.setItem('tec_tt_' + uid, v); } catch {} };
+const ttSelect = (uid, sel) => `<label>Tipo di trasferta<select data-tt="${esc(uid)}"><option value="">— scegli —</option>${Object.keys(TT).map(k => `<option value="${k}"${k === sel ? ' selected' : ''}>${TT[k]}</option>`).join('')}</select></label>`;
 
 async function viewHome() {
   const u = AUTH.user(), oggi = isoD(new Date());
@@ -435,11 +440,13 @@ async function viewTv() {
   if (!x) { ui.view = 'home'; return viewHome(); }
   const l = (await tAll()).find(t => t.sid === x.uid);
   const rt = l ? (l.rtype || 'fosber') : rtGet(x.uid);
+  const tt = l ? (l.ttype || '') : ttGet(x.uid);
   const altri = (x.tecnici || []).filter(n => n !== AUTH.user().username);
   const btn = l ? (l.status === 'open' ? '▶ Riprendi la trasferta' : '📁 Apri la trasferta chiusa') : '▶ Avvia trasferta';
   return `<h1>${esc(x.nome)}</h1>
   <small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}${altri.length ? '<br>Con: ' + altri.map(esc).join(', ') : ''}</small>
   <div class="box">${calendario(x.inizio, x.fine)}</div>
+  <div class="box">${ttSelect(x.uid, tt)}<small>Italia / EU / Extra EU: serve per il resoconto mensile delle ore.</small></div>
   <div class="box"><label>Rapporto ore del lavoro
     <select data-rt="${esc(x.uid)}">${Object.keys(RT).map(k => `<option value="${k}"${k === rt ? ' selected' : ''}>${RT[k]}</option>`).join('')}</select></label>
     <small>Nessuno = niente rapporto ore per questo lavoro · Fosber / Nova = modello PDF salvato nella cartella della trasferta.</small></div>
@@ -461,6 +468,7 @@ async function viewTrip(id) {
   <button class="sec" data-act="gal">🖼️ Dalla galleria</button>
   <button class="sec" data-act="collage">Crea collage ora (1–2 foto)</button>
   ${rt !== 'none' ? `<button class="sec" data-act="ore" data-id="${t.id}">⏱ Ore di lavoro (${RT[rt]})</button>` : ''}
+  ${t.sid ? ttSelect(t.sid, t.ttype || '') : ''}
   <label>Rapporto ore del lavoro<select data-rt="${esc(t.sid || '')}">${Object.keys(RT).map(k => `<option value="${k}"${k === rt ? ' selected' : ''}>${RT[k]}</option>`).join('')}</select></label>
   ${cropBtn(cropOn)}
   ${img}
@@ -534,10 +542,11 @@ const actions = {
   async tstart(el) {
     const x = AUTH.trips().find(q => q.uid === el.dataset.uid); if (!x) return;
     const l = (await tAll()).find(q => q.sid === x.uid);
+    if (!l && !ttGet(x.uid)) { ui.msg = 'Scegli prima il tipo di trasferta (Italia, EU o Extra EU).'; return; }
     if (l) { if (l.status === 'open') { await kvSet('cur', l.id); ui.view = 'trip'; } else { ui.tid = l.id; ui.view = 'detail'; } return; }
     if (!x.cartella_tecnico) { ui.msg = 'Cartella non disponibile: aggiorna l\'elenco con la rete attiva.'; return; }
     const t = { id: 't' + Date.now(), sid: x.uid, name: clean(x.nome) || 'Trasferta', sdir: x.cartella_tecnico, sfx: (x.tecnici || []).length > 1 ? '_' + AUTH.user().username : '', inizio: x.inizio, fine: x.fine, luogo: x.luogo || '',
-      rtype: rtGet(x.uid), status: 'open', created: Date.now(), nPhoto: 0, nCollage: 0, photos: [], pending: [], collages: [], od: null };
+      rtype: rtGet(x.uid), ttype: ttGet(x.uid), status: 'open', created: Date.now(), nPhoto: 0, nCollage: 0, photos: [], pending: [], collages: [], od: null };
     await tPut(t); await kvSet('cur', t.id); ui.view = 'trip'; sync();
   },
   cam() { $('#cam').click(); return false; },
@@ -646,6 +655,16 @@ document.addEventListener('change', async e => {
   if (uid) rtSet(uid, v);
   const l = uid ? (await tAll()).find(q => q.sid === uid) : null;
   if (l) await mutate(l.id, x => { x.rtype = v; if (x.ore) x.ore.layout = v === 'nova' ? 'nova' : 'fosber'; });
+  render();
+});
+
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (!el.dataset || el.dataset.tt === undefined || el.tagName !== 'SELECT') return;
+  const v = el.value, uid = el.dataset.tt;
+  if (uid) ttSet(uid, v);
+  const l = uid ? (await tAll()).find(q => q.sid === uid) : null;
+  if (l) await mutate(l.id, x => { x.ttype = v; });
   render();
 });
 

@@ -3,8 +3,11 @@
    Ogni riga = una data + una voce (Lavoro, Viaggio, Ferie, Hr di permesso…) + ore. Nello stesso giorno si possono avere più righe
    (es. 6 ore di lavoro + 2 ore di permesso). I dati restano nel telefono e vanno al server (JSON automatico, PDF quando lo crei). */
 const MESE = (() => {
-  const VOCI = ['Viaggio', 'Lavoro', 'Ufficio', 'Ferie', 'Malattia', 'Hr di permesso', 'Riposo Compensativo'];
-  const DEF8 = new Set(['Viaggio', 'Lavoro', 'Ufficio']);              // ore proposte da sole; le altre le scrive sempre il tecnico
+  const VOCI = ['Viaggio', 'Lavoro', 'Ferie', 'Malattia', 'Hr di permesso', 'Riposo Compensativo'];
+  const DEF8 = new Set(['Viaggio', 'Lavoro']);              // ore proposte da sole; le altre le scrive sempre il tecnico
+  const LUOGHI = ['Ufficio', 'Trasferta Italia', 'Trasferta EU', 'Trasferta Extra EU'];   // dove: obbligatorio per Lavoro e Viaggio
+  const LUOGO_TT = { ita: 'Trasferta Italia', eu: 'Trasferta EU', noeu: 'Trasferta Extra EU' };   // tipo scelto all'avvio della trasferta
+  const CON_LUOGO = new Set(['Viaggio', 'Lavoro']);
   const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
   const MESI_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const GG = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
@@ -24,7 +27,11 @@ const MESE = (() => {
 
   // ---------- dati ----------
   let coda = Promise.resolve();
-  const load = async () => (await kvGet('mesi')) || {};
+  const load = async () => {
+    const all = (await kvGet('mesi')) || {};
+    for (const k in all) for (const r of (all[k].rows || [])) if (r.n === 'Ufficio') { r.n = 'Lavoro'; r.l = 'Ufficio'; }   // vecchia voce «Ufficio»
+    return all;
+  };
   const upd = (m, fn) => (coda = coda.then(async () => {
     const all = await load(); const x = all[m] || (all[m] = { rows: [], mod: 0, svmod: 0, rep: null });
     fn(x); x.mod = Date.now(); await kvSet('mesi', all);
@@ -39,22 +46,29 @@ const MESE = (() => {
       if (!r.n) err.push(`${fmt(r.d)}: manca la voce`);
       if (h == null || isNaN(h) || h <= 0) err.push(`${fmt(r.d)}${r.n ? ' · ' + r.n : ''}: scrivi le ore`);
       else if (h > 24) err.push(`${fmt(r.d)}: più di 24 ore`);
+      if (CON_LUOGO.has(r.n) && !r.l) err.push(`${fmt(r.d)} · ${r.n}: scegli il luogo`);
       if (h > 0) perGiorno[r.d] = (perGiorno[r.d] || 0) + h;
     }
     for (const d in perGiorno) if (perGiorno[d] > 24) err.push(`${fmt(d)}: totale del giorno ${fh(perGiorno[d])} ore (oltre 24)`);
     const visti = new Set();
-    for (const r of rows) { const k = r.d + '|' + r.n; if (r.n && visti.has(k)) err.push(`${fmt(r.d)}: voce «${r.n}» ripetuta`); visti.add(k); }
+    for (const r of rows) { const k = r.d + '|' + r.n + '|' + (r.l || ''); if (r.n && visti.has(k)) err.push(`${fmt(r.d)}: voce «${r.n}»${r.l ? ' (' + r.l + ')' : ''} ripetuta`); visti.add(k); }
     return { err, perGiorno };
   }
-  const totali = rows => { const t = {}; let tot = 0; for (const r of rows) { const h = nh(r.h); if (h > 0) { t[r.n] = (t[r.n] || 0) + h; tot += h; } } return { t, tot }; };
+  const totali = rows => { const t = {}, tl = {}; let tot = 0; for (const r of rows) { const h = nh(r.h); if (h > 0) { t[r.n] = (t[r.n] || 0) + h; tot += h; if (CON_LUOGO.has(r.n) && r.l) tl[r.l] = (tl[r.l] || 0) + h; } } return { t, tl, tot }; };
 
   // ---------- schermata ----------
+  const optLuogo = sel => `<option value="">—</option>` + LUOGHI.map(v => `<option${v === sel ? ' selected' : ''}>${v}</option>`).join('');
   const optVoce = sel => `<option value="">—</option>` + VOCI.map(v => `<option${v === sel ? ' selected' : ''}>${v}</option>`).join('');
 
   async function view() {
     const all = await load(), x = all[cur] || { rows: [] };
-    const rows = x.rows, { err, perGiorno } = controlla(rows), { t, tot } = totali(rows);
+    const rows = x.rows, { err, perGiorno } = controlla(rows), { t, tl, tot } = totali(rows), oreLav = Object.values(tl).reduce((a, b) => a + b, 0);
     const [y, m] = cur.split('-').map(Number);
+    const fs = await ORE.firmaSalvata(), ft = x.firma ? await bGet(x.firma) : null;
+    const firmaBox = `<div class="box"><small>Firma del tecnico</small>
+      ${fs ? `<div class="sigprev"><img src="${thumb(fs)}" alt="Firma"></div><small>Firma salvata: viene usata in automatico.</small>` : ft ? `<div class="sigprev"><img src="${thumb(ft)}" alt="Firma"></div>` : '<small>Non ancora firmato: serve per creare il PDF.</small>'}
+      ${fs ? '' : `<button data-act="mfirma">✍️ ${ft ? 'Rifai la firma' : 'Firma il resoconto'}</button>`}
+      ${!fs && ft ? '<button class="sec" data-act="msalvafirma">💾 Salva come mia firma permanente</button>' : ''}</div>`;
     const card = r => {
       const multi = rows.filter(q => q.d === r.d).length > 1;
       const html = `<div class="box day" id="mr-${r.id}">
@@ -62,6 +76,7 @@ const MESE = (() => {
           ${multi ? `<small>giorno: ${fh(perGiorno[r.d] || 0)} h</small>` : ''}<a class="x" data-act="mdel" data-id="${r.id}" title="Togli">✕</a></div>
         <div class="tgrid">
           <label>Voce<select data-mr="${r.id}" data-mk="n">${optVoce(r.n)}</select></label>
+          <label>Luogo<select data-mr="${r.id}" data-mk="l"${CON_LUOGO.has(r.n) ? '' : ' disabled'}>${optLuogo(CON_LUOGO.has(r.n) ? r.l : '')}</select></label>
           <label>Ore<input type="text" inputmode="decimal" data-mr="${r.id}" data-mk="h" value="${esc(r.h)}" placeholder="es. 8 o 2,5" autocomplete="off"></label>
         </div>
         <button class="sec small" data-act="msame" data-id="${r.id}">+ altra voce nello stesso giorno</button>
@@ -69,6 +84,7 @@ const MESE = (() => {
       return html;
     };
     const riep = Object.keys(t).length ? `<div class="box"><small>Riepilogo ${MESI[m - 1]}</small>${VOCI.filter(v => t[v]).map(v => `<div class="row"><span>${v}</span><b style="flex:0 0 auto">${fh(t[v])} h</b></div>`).join('')}
+      ${Object.keys(tl).length ? `<div class="row"><span><b>Ore di lavoro</b> (Lavoro + Viaggio)</span><b style="flex:0 0 auto">${fh(oreLav)} h</b></div>` + LUOGHI.filter(v => tl[v]).map(v => `<div class="row"><span>&nbsp;&nbsp;· ${v}</span><b style="flex:0 0 auto">${fh(tl[v])} h</b></div>`).join('') : ''}
       <div class="row"><span><b>Totale</b></span><b style="flex:0 0 auto">${fh(tot)} h</b></div></div>` : '';
     return `<h1>🗓 Ore mensili</h1>
     <div class="row"><button class="sec small" data-act="mprev">◀</button><div style="text-align:center;font-weight:700;align-self:center;flex:2">${MESI[m - 1]} ${y}</div><button class="sec small" data-act="mnext">▶</button></div>
@@ -77,6 +93,7 @@ const MESE = (() => {
     <button data-act="madd">+ Aggiungi giorno</button>
     <button class="sec" data-act="mimport">⬇️ Porta le ore delle trasferte</button>
     ${riep}
+    ${firmaBox}
     <button class="sec" data-act="mpdf" ${rows.length ? '' : 'disabled'}>📄 Crea PDF del mese</button>
     <button class="sec" data-act="mback" style="margin-top:14px">← Indietro</button>`;
   }
@@ -95,15 +112,15 @@ const MESE = (() => {
         let d = last ? addDay(last, 1) : (mk(oggi) === cur ? oggi : cur + '-01');
         while (last && [0, 6].includes(parse(d).getDay()) && mk(addDay(d, 1)) === cur) d = addDay(d, 1);   // salta sabato e domenica
         if (mk(d) !== cur) d = last || cur + '-01';
-        x.rows.push({ id: rid(), d, n: 'Lavoro', h: '8' });
+        x.rows.push({ id: rid(), d, n: 'Lavoro', l: '', h: '8' });
       });
     },
     async msame(el) {
       await upd(cur, x => {
         const i = x.rows.findIndex(r => r.id === el.dataset.id); if (i < 0) return;
         const usate = new Set(x.rows.filter(r => r.d === x.rows[i].d).map(r => r.n));
-        const n = ['Hr di permesso', 'Lavoro', 'Viaggio', 'Ufficio'].find(v => !usate.has(v)) || '';
-        x.rows.splice(i + 1, 0, { id: rid(), d: x.rows[i].d, n, h: '' });
+        const n = ['Hr di permesso', 'Lavoro', 'Viaggio'].find(v => !usate.has(v)) || '';
+        x.rows.splice(i + 1, 0, { id: rid(), d: x.rows[i].d, n, l: x.rows[i].l || '', h: '' });
       });
     },
     async mdel(el) {
@@ -122,17 +139,31 @@ const MESE = (() => {
           for (const g of t.ore.giorni) {
             if (mk(g.d) !== cur) continue;
             const min = ORE.minutiGiorno(g); if (!min) continue;
-            const src = `${t.id}:${g.d}`; if (have.has(src)) continue;
-            x.rows.push({ id: rid(), d: g.d, n: g.n === 'Travel' ? 'Viaggio' : 'Lavoro', h: fh(min / 60).replace(',', '.'), src }); n++;
+            const src = `${t.id}:${g.d}`;
+            if (have.has(src)) { const ex = x.rows.find(r => r.src === src); if (ex && !ex.l && LUOGO_TT[t.ttype]) ex.l = LUOGO_TT[t.ttype]; continue; }   // righe già importate: completo il luogo se mancava
+            x.rows.push({ id: rid(), d: g.d, n: g.n === 'Travel' ? 'Viaggio' : 'Lavoro', l: LUOGO_TT[t.ttype] || '', h: fh(min / 60).replace(',', '.'), src }); n++;
           }
         }
         ordina(x.rows);
       });
       ui.msg = n ? `Aggiunte ${n} righe dalle ore delle trasferte.` : 'Niente di nuovo da portare.';
     },
+    async mfirma() {
+      const png = await ORE.chiediFirma('Firma del tecnico');
+      if (!png) return false;
+      const key = `mese/${cur}/firma`; await bPut(key, png);
+      await upd(cur, x => { x.firma = key; });
+    },
+    async msalvafirma() {
+      const x = (await load())[cur], b = x && x.firma ? await bGet(x.firma) : null; if (!b) return;
+      if (!confirm('Salvare questa firma come tua firma permanente? Verrà usata in automatico su tutti i documenti e non potrai più cambiarla da qui.')) return false;
+      await ORE.firmaSalva(b);
+      ui.msg = 'Firma salvata nella tua cartella: da ora viene usata in automatico.';
+    },
     async mpdf() {
       await coda;
       const x = (await load())[cur]; const { err } = controlla(x.rows);
+      if (!(await ORE.firmaSalvata()) && !(x.firma && await bGet(x.firma))) { ui.msg = 'Prima firma il resoconto (riquadro «Firma del tecnico»).'; return; }
       if (err.length) { ui.msg = 'Prima sistema: ' + err[0] + (err.length > 1 ? ` (e altre ${err.length - 1})` : ''); return; }
       busy(true);
       try { await esporta(cur); } catch (e) { ui.msg = 'Errore PDF: ' + (e.message || e); }
@@ -159,8 +190,10 @@ const MESE = (() => {
         const all = await load(), from = all[cur]; const r = from.rows.find(q => q.id === id);
         if (r) { await upd(cur, x => { x.rows = x.rows.filter(q => q.id !== id); }); await upd(nm, x => { x.rows.push(r); ordina(x.rows); }); cur = nm; }
       }
+    } else if (k === 'l') {
+      await upd(cur, x => { const r = x.rows.find(q => q.id === id); if (r) r.l = v; });
     } else if (k === 'n') {
-      await upd(cur, x => { const r = x.rows.find(q => q.id === id); if (r) { r.n = v; if (!r.h && DEF8.has(v)) r.h = '8'; } });
+      await upd(cur, x => { const r = x.rows.find(q => q.id === id); if (r) { r.n = v; if (!CON_LUOGO.has(v)) r.l = ''; if (!r.h && DEF8.has(v)) r.h = '8'; } });
     }
     render();
   });
@@ -175,6 +208,8 @@ const MESE = (() => {
     const u = AUTH.user(), [y, mo] = m.split('-').map(Number);
     if (!logoBuf) logoBuf = await (await fetch('modello_nova.pdf')).arrayBuffer();
     const tmpl = await PDFDocument.load(logoBuf), out = await PDFDocument.create();
+    const fT = (await ORE.firmaSalvata()) || (x.firma ? await bGet(x.firma) : null);
+    const sigImg = fT ? await out.embedPng(await fT.arrayBuffer()) : null;
     const logo = await out.embedPage(tmpl.getPage(0), { left: 50, bottom: 841.89 - 78, right: 215, top: 841.89 - 8 });
     const fB = await out.embedFont(StandardFonts.HelveticaBold), fR = await out.embedFont(StandardFonts.Helvetica), fBI = await out.embedFont(StandardFonts.HelveticaBoldOblique);
     const H = 841.89, nero = rgb(0, 0, 0), grigio = rgb(0.55, 0.55, 0.55), L = 56, R = 539;
@@ -183,10 +218,10 @@ const MESE = (() => {
     const pagine = []; let i = 0;
     pagine.push(righe.slice(0, PAGE_ROWS1)); i = PAGE_ROWS1;
     while (i < righe.length) { pagine.push(righe.slice(i, i + PAGE_ROWS)); i += PAGE_ROWS; }
-    const { t, tot } = totali(rows);
+    const { t, tl, tot } = totali(rows), oreLav = Object.values(tl).reduce((a, b) => a + b, 0);
     // spazio per riepilogo e firma: se non c'è nell'ultima pagina ne aggiungo una
     const lastRows = pagine[pagine.length - 1].length, baseUlt = pagine.length === 1 ? 215 : 120;
-    const libero = 800 - (baseUlt + 17 + RIGA * lastRows), servono = 14 * Object.keys(t).length + 135;
+    const libero = 800 - (baseUlt + 17 + RIGA * lastRows), servono = 14 * (Object.keys(t).length + Object.keys(tl).length) + 155;
     const extra = libero < servono ? 1 : 0;
     const totPag = pagine.length + extra;
     const txt = (pg, s, x0, base, font, size, maxW, col) => {
@@ -219,7 +254,7 @@ const MESE = (() => {
       lista.forEach((r, k) => {
         const yb = base + 17 + RIGA * (k + 1) - 5;
         pg.drawLine({ start: { x: L, y: H - yb - 4 }, end: { x: R, y: H - yb - 4 }, thickness: 0.4, color: grigio });
-        txt(pg, lab(r.d), L + 6, yb, fR, 10); txt(pg, r.n, L + 110, yb, fB, 10, 250);
+        txt(pg, lab(r.d), L + 6, yb, fR, 10); txt(pg, r.n + (CON_LUOGO.has(r.n) && r.l ? ' - ' + r.l : ''), L + 110, yb, fB, 10, 250);
         const h = fh(nh(r.h)), w = fB.widthOfTextAtSize(h, 10); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10, font: fB, color: nero });
       });
       const fine = base + 17 + RIGA * Math.max(lista.length, 1) + 6;
@@ -227,11 +262,16 @@ const MESE = (() => {
         let yb = fine + 14;
         txt(pg, 'Summary', L, yb, fB, 11); yb += 4;
         for (const v of VOCI.filter(v => t[v])) { yb += 14; txt(pg, v, L + 6, yb, fR, 10); const h = fh(t[v]) + ' h', w = fR.widthOfTextAtSize(h, 10); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10, font: fR, color: nero }); }
+        if (Object.keys(tl).length) {
+          yb += 18; txt(pg, 'Working hours (Work + Travel)', L, yb, fB, 10.5); { const h = fh(oreLav) + ' h', w = fB.widthOfTextAtSize(h, 10.5); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10.5, font: fB, color: nero }); }
+          for (const v of LUOGHI.filter(v => tl[v])) { yb += 14; txt(pg, v, L + 18, yb, fR, 10); const h = fh(tl[v]) + ' h', w = fR.widthOfTextAtSize(h, 10); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10, font: fR, color: nero }); }
+        }
         yb += 16; pg.drawLine({ start: { x: L, y: H - yb + 10 }, end: { x: R, y: H - yb + 10 }, thickness: 0.8, color: nero });
         txt(pg, 'Total', L + 6, yb + 2, fB, 11); const tt = fh(tot) + ' h', tw = fB.widthOfTextAtSize(tt, 11); pg.drawText(tt, { x: R - 14 - tw, y: H - yb - 2, size: 11, font: fB, color: nero });
         yb += 46; txt(pg, "Technician's signature", L + 6, yb, fB, 10);
         pg.drawLine({ start: { x: L + 6, y: H - yb - 26 }, end: { x: L + 210, y: H - yb - 26 }, thickness: 0.8, color: nero });
-        txt(pg, u.name, L + 10, yb + 18, fBI, 10, 196, rgb(0.04, 0.04, 0.35));
+        if (sigImg) { const k = Math.min(190 / sigImg.width, 24 / sigImg.height), w = sigImg.width * k, h = sigImg.height * k; pg.drawImage(sigImg, { x: L + 10, y: H - (yb + 25), width: w, height: h }); }
+        txt(pg, u.name, L + 6, yb + 38, fR, 8, 200, grigio);
         txt(pg, 'Date', L + 290, yb, fB, 10); pg.drawLine({ start: { x: L + 290, y: H - yb - 26 }, end: { x: L + 400, y: H - yb - 26 }, thickness: 0.8, color: nero });
         txt(pg, fmt(iso(new Date())), L + 296, yb + 18, fR, 10);
       }
@@ -256,7 +296,7 @@ const MESE = (() => {
       const x = all[m];
       if (x.rows.length && x.mod > x.svmod) {
         const dati = { tecnico: u.name, utente: u.username, mese: m, aggiornato: new Date(x.mod).toISOString(),
-          righe: x.rows.map(r => ({ data: r.d, voce: r.n, ore: nh(r.h) })) };
+          righe: x.rows.map(r => ({ data: r.d, voce: r.n, luogo: r.l || '', ore: nh(r.h) })) };
         await put(dir, `Ore_${m}.json`, new Blob([JSON.stringify(dati, null, 1)], { type: 'application/json' }));
         const mod = x.mod;
         const a = await load(); if (a[m]) { a[m].svmod = mod; await kvSet('mesi', a); } n++;
