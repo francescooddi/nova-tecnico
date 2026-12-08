@@ -108,7 +108,7 @@ const AUTH = (() => {
     return `<h1>Accesso tecnici</h1>
     <div class="box">
       <label>Utente<input type="text" id="lu" placeholder="es. foddi" autocapitalize="off" autocomplete="username" autocorrect="off" spellcheck="false" value="${esc(g('tec_last'))}"></label>
-      <label>PIN (4 cifre)<input type="password" id="lp" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="••••" autocomplete="current-password"></label>
+      <label>PIN<input type="password" id="lp" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="••••••" autocomplete="current-password"></label>
       <button data-act="login">Entra</button>
       <small>Utente e PIN te li dà il titolare.</small>
     </div>
@@ -120,7 +120,7 @@ const AUTH = (() => {
   const actions = {
     async login() {
       const u = userName($('#lu').value), pin = ($('#lp').value || '').trim();
-      if (!u || !/^\d{4}$/.test(pin)) { ui.msg = 'Scrivi utente e PIN di 4 cifre.'; return; }
+      if (!u || !/^\d{4,8}$/.test(pin)) { ui.msg = 'Scrivi utente e PIN (da 4 a 8 cifre).'; return; }
       busy(true);
       try {
         const me = await login(u, pin); s('tec_last', me.username);
