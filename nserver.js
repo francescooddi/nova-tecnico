@@ -45,11 +45,17 @@ const SRV = (() => {
     if (busy) { again = true; return; }
     busy = true; let n = 0, err = '';
     try {
+      await AUTH.refresh().catch(() => {});                          // aggiorna l'elenco: il titolare può aver associato nuove cartelle
       if (typeof ORE !== 'undefined') await ORE.firmaSalvata();      // scarica nel telefono la firma salvata sul server, così vale anche offline
       do {
         again = false;
-        for (const t0 of await tAll()) {
-          if (!t0.sdir) continue;                                   // solo le trasferte assegnate dal titolare
+        for (let t0 of await tAll()) {
+          if (!t0.sid) continue;                                    // solo le trasferte assegnate dal titolare
+          if (!t0.sdir) {                                           // cartella non ancora associata: controllo se nel frattempo il titolare l'ha associata
+            const m = AUTH.trips().find(q => q.uid === t0.sid);
+            if (!m || !m.cartella_tecnico) continue;                // resta tutto nel telefono
+            t0 = await mutate(t0.id, x => { x.sdir = m.cartella_tecnico; x.svd = ''; }) || { ...t0, sdir: m.cartella_tecnico, svd: '' };
+          }
           const dir = t0.sdir, cart = dir + '/scontrini';
           if (t0.svd !== dir) {                                    // cartella nuova, oppure la trasferta è stata rinominata
             await call('/api/mkdir?path=' + encodeURIComponent(cart), { method: 'POST' });

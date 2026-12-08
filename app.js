@@ -398,7 +398,7 @@ async function viewHome() {
   const tr = AUTH.trips();
   const card = x => {
     const l = bySid[x.uid], st = l ? (l.status === 'open' ? ' <small style="color:var(--verde)">● in corso</small>' : ' <small>· chiusa</small>') : '';
-    return `<a class="fld" data-act="tview" data-uid="${esc(x.uid)}">📅 <b>${esc(x.nome)}</b>${st}<br><small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}</small></a>`;
+    return `<a class="fld" data-act="tview" data-uid="${esc(x.uid)}">📅 <b>${esc(x.nome)}</b>${st}${x.cartella_tecnico ? '' : ' <small style="color:#f59e0b">⚠️ cartella non associata</small>'}<br><small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}</small></a>`;
   };
   const prox = tr.filter(x => x.fine >= oggi), pass = tr.filter(x => x.fine < oggi).reverse();
   const ts = AUTH.stamp(), err = AUTH.err();
@@ -445,6 +445,7 @@ async function viewTv() {
   const btn = l ? (l.status === 'open' ? '▶ Riprendi la trasferta' : '📁 Apri la trasferta chiusa') : '▶ Avvia trasferta';
   return `<h1>${esc(x.nome)}</h1>
   <small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}${altri.length ? '<br>Con: ' + altri.map(esc).join(', ') : ''}</small>
+  ${x.cartella_tecnico ? '' : '<div class="msg">⚠️ Cartella non ancora associata dal titolare: puoi lavorare normalmente, foto, collage e rapporti restano nel telefono e partono da soli appena la cartella viene associata.</div>'}
   <div class="box">${calendario(x.inizio, x.fine)}</div>
   <div class="box">${ttSelect(x.uid, tt)}<small>Italia / EU / Extra EU: serve per il resoconto mensile delle ore.</small></div>
   <div class="box"><label>Rapporto ore del lavoro
@@ -463,6 +464,7 @@ async function viewTrip(id) {
   const img = last ? `<div class="box"><small>Ultimo collage</small><br><img src="${thumb(await bGet(last.key))}" alt=""></div>` : '';
   const rt = t.rtype || 'fosber';
   return `<h1>${esc(t.name)}</h1>
+  ${t.sdir ? '' : '<div class="msg">⚠️ Cartella non ancora associata: tutto resta nel telefono finché il titolare non la associa.</div>'}
   <small>Collage: ${t.collages.length} · foto in attesa: ${t.pending.length}/${PER}</small>
   <button data-act="cam">📷 Scatta foto</button>
   <button class="sec" data-act="gal">🖼️ Dalla galleria</button>
@@ -544,8 +546,7 @@ const actions = {
     const l = (await tAll()).find(q => q.sid === x.uid);
     if (!l && !ttGet(x.uid)) { ui.msg = 'Scegli prima il tipo di trasferta (Italia, EU o Extra EU).'; return; }
     if (l) { if (l.status === 'open') { await kvSet('cur', l.id); ui.view = 'trip'; } else { ui.tid = l.id; ui.view = 'detail'; } return; }
-    if (!x.cartella_tecnico) { ui.msg = 'Cartella non disponibile: aggiorna l\'elenco con la rete attiva.'; return; }
-    const t = { id: 't' + Date.now(), sid: x.uid, name: clean(x.nome) || 'Trasferta', sdir: x.cartella_tecnico, sfx: (x.tecnici || []).length > 1 ? '_' + AUTH.user().username : '', inizio: x.inizio, fine: x.fine, luogo: x.luogo || '',
+    const t = { id: 't' + Date.now(), sid: x.uid, name: clean(x.nome) || 'Trasferta', sdir: x.cartella_tecnico || '', sfx: (x.tecnici || []).length > 1 ? '_' + AUTH.user().username : '', inizio: x.inizio, fine: x.fine, luogo: x.luogo || '',
       rtype: rtGet(x.uid), ttype: ttGet(x.uid), status: 'open', created: Date.now(), nPhoto: 0, nCollage: 0, photos: [], pending: [], collages: [], od: null };
     await tPut(t); await kvSet('cur', t.id); ui.view = 'trip'; sync();
   },

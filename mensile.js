@@ -20,6 +20,7 @@ const MESE = (() => {
   const mk = s => s.slice(0, 7);
   const nh = h => (h === '' || h == null) ? null : Number(String(h).replace(',', '.'));
   const fh = h => String(Math.round(h * 100) / 100).replace('.', ',');
+  const gg = h => fh(h / 8) + ' gg';                       // giornata = 8 ore
   const rid = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
   let cur = mk(iso(new Date()));
@@ -64,11 +65,7 @@ const MESE = (() => {
     const all = await load(), x = all[cur] || { rows: [] };
     const rows = x.rows, { err, perGiorno } = controlla(rows), { t, tl, tot } = totali(rows), oreLav = Object.values(tl).reduce((a, b) => a + b, 0);
     const [y, m] = cur.split('-').map(Number);
-    const fs = await ORE.firmaSalvata(), ft = x.firma ? await bGet(x.firma) : null;
-    const firmaBox = `<div class="box"><small>Firma del tecnico</small>
-      ${fs ? `<div class="sigprev"><img src="${thumb(fs)}" alt="Firma"></div><small>Firma salvata: viene usata in automatico.</small>` : ft ? `<div class="sigprev"><img src="${thumb(ft)}" alt="Firma"></div>` : '<small>Non ancora firmato: serve per creare il PDF.</small>'}
-      ${fs ? '' : `<button data-act="mfirma">✍️ ${ft ? 'Rifai la firma' : 'Firma il resoconto'}</button>`}
-      ${!fs && ft ? '<button class="sec" data-act="msalvafirma">💾 Salva come mia firma permanente</button>' : ''}</div>`;
+    const stato = x.rep ? (x.rep.sv ? '✅ Rapporto inviato a OneDrive.' : '⏳ Rapporto creato: parte appena c\'è rete.') : '';
     const card = r => {
       const multi = rows.filter(q => q.d === r.d).length > 1;
       const html = `<div class="box day" id="mr-${r.id}">
@@ -83,9 +80,9 @@ const MESE = (() => {
       </div>`;
       return html;
     };
-    const riep = Object.keys(t).length ? `<div class="box"><small>Riepilogo ${MESI[m - 1]}</small>${VOCI.filter(v => t[v]).map(v => `<div class="row"><span>${v}</span><b style="flex:0 0 auto">${fh(t[v])} h</b></div>`).join('')}
-      ${Object.keys(tl).length ? `<div class="row"><span><b>Ore di lavoro</b> (Lavoro + Viaggio)</span><b style="flex:0 0 auto">${fh(oreLav)} h</b></div>` + LUOGHI.filter(v => tl[v]).map(v => `<div class="row"><span>&nbsp;&nbsp;· ${v}</span><b style="flex:0 0 auto">${fh(tl[v])} h</b></div>`).join('') : ''}
-      <div class="row"><span><b>Totale</b></span><b style="flex:0 0 auto">${fh(tot)} h</b></div></div>` : '';
+    const riep = Object.keys(t).length ? `<div class="box"><small>Riepilogo ${MESI[m - 1]}</small>${VOCI.filter(v => t[v]).map(v => `<div class="row"><span>${v}</span><b style="flex:0 0 auto">${fh(t[v])} h · ${gg(t[v])}</b></div>`).join('')}
+      ${Object.keys(tl).length ? `<div class="row"><span><b>Ore di lavoro</b> (Lavoro + Viaggio)</span><b style="flex:0 0 auto">${fh(oreLav)} h · ${gg(oreLav)}</b></div>` + LUOGHI.filter(v => tl[v]).map(v => `<div class="row"><span>&nbsp;&nbsp;· ${v}</span><b style="flex:0 0 auto">${fh(tl[v])} h · ${gg(tl[v])}</b></div>`).join('') : ''}
+      <div class="row"><span><b>Totale</b></span><b style="flex:0 0 auto">${fh(tot)} h · ${gg(tot)}</b></div><small>Giornata = 8 ore</small></div>` : '';
     return `<h1>🗓 Ore mensili</h1>
     <div class="row"><button class="sec small" data-act="mprev">◀</button><div style="text-align:center;font-weight:700;align-self:center;flex:2">${MESI[m - 1]} ${y}</div><button class="sec small" data-act="mnext">▶</button></div>
     ${err.length ? `<div class="msg"><b style="color:#f59e0b">Da sistemare:</b><br>${err.slice(0, 8).map(esc).join('<br>')}${err.length > 8 ? '<br>…' : ''}</div>` : ''}
@@ -93,8 +90,9 @@ const MESE = (() => {
     <button data-act="madd">+ Aggiungi giorno</button>
     <button class="sec" data-act="mimport">⬇️ Porta le ore delle trasferte</button>
     ${riep}
-    ${firmaBox}
-    <button class="sec" data-act="mpdf" ${rows.length ? '' : 'disabled'}>📄 Crea PDF del mese</button>
+    ${stato ? `<div class="box"><small>${stato}</small></div>` : ''}
+    <button class="sec" data-act="mpdf" ${rows.length ? '' : 'disabled'}>📤 Invia il rapporto del mese</button>
+    <small>Il rapporto va direttamente nella cartella del titolare su OneDrive: sul telefono non ne resta nessuna copia.</small>
     <button class="sec" data-act="mback" style="margin-top:14px">← Indietro</button>`;
   }
 
@@ -148,26 +146,13 @@ const MESE = (() => {
       });
       ui.msg = n ? `Aggiunte ${n} righe dalle ore delle trasferte.` : 'Niente di nuovo da portare.';
     },
-    async mfirma() {
-      const png = await ORE.chiediFirma('Firma del tecnico');
-      if (!png) return false;
-      const key = `mese/${cur}/firma`; await bPut(key, png);
-      await upd(cur, x => { x.firma = key; });
-    },
-    async msalvafirma() {
-      const x = (await load())[cur], b = x && x.firma ? await bGet(x.firma) : null; if (!b) return;
-      if (!confirm('Salvare questa firma come tua firma permanente? Verrà usata in automatico su tutti i documenti e non potrai più cambiarla da qui.')) return false;
-      await ORE.firmaSalva(b);
-      ui.msg = 'Firma salvata nella tua cartella: da ora viene usata in automatico.';
-    },
     async mpdf() {
       await coda;
       const x = (await load())[cur]; const { err } = controlla(x.rows);
-      if (!(await ORE.firmaSalvata()) && !(x.firma && await bGet(x.firma))) { ui.msg = 'Prima firma il resoconto (riquadro «Firma del tecnico»).'; return; }
       if (err.length) { ui.msg = 'Prima sistema: ' + err[0] + (err.length > 1 ? ` (e altre ${err.length - 1})` : ''); return; }
       busy(true);
       try { await esporta(cur); } catch (e) { ui.msg = 'Errore PDF: ' + (e.message || e); }
-      busy(false); return false;
+      busy(false);
     }
   };
 
@@ -208,8 +193,6 @@ const MESE = (() => {
     const u = AUTH.user(), [y, mo] = m.split('-').map(Number);
     if (!logoBuf) logoBuf = await (await fetch('modello_nova.pdf')).arrayBuffer();
     const tmpl = await PDFDocument.load(logoBuf), out = await PDFDocument.create();
-    const fT = (await ORE.firmaSalvata()) || (x.firma ? await bGet(x.firma) : null);
-    const sigImg = fT ? await out.embedPng(await fT.arrayBuffer()) : null;
     const logo = await out.embedPage(tmpl.getPage(0), { left: 50, bottom: 841.89 - 78, right: 215, top: 841.89 - 8 });
     const fB = await out.embedFont(StandardFonts.HelveticaBold), fR = await out.embedFont(StandardFonts.Helvetica), fBI = await out.embedFont(StandardFonts.HelveticaBoldOblique);
     const H = 841.89, nero = rgb(0, 0, 0), grigio = rgb(0.55, 0.55, 0.55), L = 56, R = 539;
@@ -221,7 +204,7 @@ const MESE = (() => {
     const { t, tl, tot } = totali(rows), oreLav = Object.values(tl).reduce((a, b) => a + b, 0);
     // spazio per riepilogo e firma: se non c'è nell'ultima pagina ne aggiungo una
     const lastRows = pagine[pagine.length - 1].length, baseUlt = pagine.length === 1 ? 215 : 120;
-    const libero = 800 - (baseUlt + 17 + RIGA * lastRows), servono = 14 * (Object.keys(t).length + Object.keys(tl).length) + 155;
+    const libero = 800 - (baseUlt + 17 + RIGA * lastRows), servono = 14 * (Object.keys(t).length + Object.keys(tl).length) + 110;
     const extra = libero < servono ? 1 : 0;
     const totPag = pagine.length + extra;
     const txt = (pg, s, x0, base, font, size, maxW, col) => {
@@ -260,20 +243,15 @@ const MESE = (() => {
       const fine = base + 17 + RIGA * Math.max(lista.length, 1) + 6;
       if (p === totPag - 1) {                                              // riepilogo e firma
         let yb = fine + 14;
-        txt(pg, 'Summary', L, yb, fB, 11); yb += 4;
-        for (const v of VOCI.filter(v => t[v])) { yb += 14; txt(pg, v, L + 6, yb, fR, 10); const h = fh(t[v]) + ' h', w = fR.widthOfTextAtSize(h, 10); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10, font: fR, color: nero }); }
+        txt(pg, 'Summary (1 day = 8 hours)', L, yb, fB, 11); yb += 4;
+        for (const v of VOCI.filter(v => t[v])) { yb += 14; txt(pg, v, L + 6, yb, fR, 10); const h = fh(t[v]) + ' h  /  ' + gg(t[v]), w = fR.widthOfTextAtSize(h, 10); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10, font: fR, color: nero }); }
         if (Object.keys(tl).length) {
-          yb += 18; txt(pg, 'Working hours (Work + Travel)', L, yb, fB, 10.5); { const h = fh(oreLav) + ' h', w = fB.widthOfTextAtSize(h, 10.5); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10.5, font: fB, color: nero }); }
-          for (const v of LUOGHI.filter(v => tl[v])) { yb += 14; txt(pg, v, L + 18, yb, fR, 10); const h = fh(tl[v]) + ' h', w = fR.widthOfTextAtSize(h, 10); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10, font: fR, color: nero }); }
+          yb += 18; txt(pg, 'Working hours (Work + Travel)', L, yb, fB, 10.5); { const h = fh(oreLav) + ' h  /  ' + gg(oreLav), w = fB.widthOfTextAtSize(h, 10.5); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10.5, font: fB, color: nero }); }
+          for (const v of LUOGHI.filter(v => tl[v])) { yb += 14; txt(pg, v, L + 18, yb, fR, 10); const h = fh(tl[v]) + ' h  /  ' + gg(tl[v]), w = fR.widthOfTextAtSize(h, 10); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10, font: fR, color: nero }); }
         }
         yb += 16; pg.drawLine({ start: { x: L, y: H - yb + 10 }, end: { x: R, y: H - yb + 10 }, thickness: 0.8, color: nero });
-        txt(pg, 'Total', L + 6, yb + 2, fB, 11); const tt = fh(tot) + ' h', tw = fB.widthOfTextAtSize(tt, 11); pg.drawText(tt, { x: R - 14 - tw, y: H - yb - 2, size: 11, font: fB, color: nero });
-        yb += 46; txt(pg, "Technician's signature", L + 6, yb, fB, 10);
-        pg.drawLine({ start: { x: L + 6, y: H - yb - 26 }, end: { x: L + 210, y: H - yb - 26 }, thickness: 0.8, color: nero });
-        if (sigImg) { const k = Math.min(190 / sigImg.width, 24 / sigImg.height), w = sigImg.width * k, h = sigImg.height * k; pg.drawImage(sigImg, { x: L + 10, y: H - (yb + 25), width: w, height: h }); }
-        txt(pg, u.name, L + 6, yb + 38, fR, 8, 200, grigio);
-        txt(pg, 'Date', L + 290, yb, fB, 10); pg.drawLine({ start: { x: L + 290, y: H - yb - 26 }, end: { x: L + 400, y: H - yb - 26 }, thickness: 0.8, color: nero });
-        txt(pg, fmt(iso(new Date())), L + 296, yb + 18, fR, 10);
+        txt(pg, 'Total', L + 6, yb + 2, fB, 11); const tt = fh(tot) + ' h  /  ' + gg(tot), tw = fB.widthOfTextAtSize(tt, 11); pg.drawText(tt, { x: R - 14 - tw, y: H - yb - 2, size: 11, font: fB, color: nero });
+        yb += 40; txt(pg, 'Issued on', L + 6, yb, fB, 10); txt(pg, fmt(iso(new Date())), L + 70, yb, fR, 10);
       }
     }
     out.setTitle(`Monthly Hours Report - ${pul(u.name)} - ${m}`);
@@ -281,8 +259,8 @@ const MESE = (() => {
     const nome = `Ore_${(clean(u.name) || 'tecnico').replace(/ /g, '_')}_${MESI[mo - 1]}_${y}.pdf`;
     await bPut(`mese/${m}/pdf`, blob);
     const all2 = await load(); all2[m].rep = { name: nome, key: `mese/${m}/pdf`, sv: false }; all2[m].mod = Date.now(); await kvSet('mesi', all2);
-    srvKick();
-    ORE.mostraPdf(blob, nome);
+    srvKick();                                       // nessuna anteprima né condivisione: il file esce solo verso OneDrive
+    ui.msg = navigator.onLine ? 'Rapporto creato e inviato a OneDrive.' : 'Rapporto creato: sarà inviato a OneDrive appena c\'è rete.';
   }
 
   // ---------- server ----------
@@ -296,14 +274,15 @@ const MESE = (() => {
       const x = all[m];
       if (x.rows.length && x.mod > x.svmod) {
         const dati = { tecnico: u.name, utente: u.username, mese: m, aggiornato: new Date(x.mod).toISOString(),
-          righe: x.rows.map(r => ({ data: r.d, voce: r.n, luogo: r.l || '', ore: nh(r.h) })) };
+          righe: x.rows.map(r => ({ data: r.d, voce: r.n, luogo: r.l || '', ore: nh(r.h) })),
+          giornate: Object.fromEntries(Object.entries(totali(x.rows).t).map(([k, v]) => [k, Math.round(v / 8 * 100) / 100])) };
         await put(dir, `Ore_${m}.json`, new Blob([JSON.stringify(dati, null, 1)], { type: 'application/json' }));
         const mod = x.mod;
         const a = await load(); if (a[m]) { a[m].svmod = mod; await kvSet('mesi', a); } n++;
       }
       if (x.rep && !x.rep.sv) {
         const b = await bGet(x.rep.key);
-        if (b) { await put(dir, x.rep.name, b); const a = await load(); if (a[m] && a[m].rep) { a[m].rep.sv = true; await kvSet('mesi', a); } n++; }
+        if (b) { await put(dir, x.rep.name, b); await bDel(x.rep.key); const a = await load(); if (a[m] && a[m].rep) { a[m].rep.sv = true; await kvSet('mesi', a); } n++; }
       }
     }
     return n;
