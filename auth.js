@@ -2,7 +2,7 @@
 /* Nova Tecnici — accesso: utente + PIN sul server Nova, elenco trasferte assegnate (in cache per l'uso offline)
    e blocco locale con impronta / viso (WebAuthn, solo su questo telefono). */
 const AUTH = (() => {
-  const DEFAULT_URL = 'https://franco-b2.tailea157c.ts.net';
+  const DEFAULT_URL = 'https://nova-gateway.francesco-oddi-lavoro.workers.dev';
   const g = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
   const s = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} };
   const fold = t => (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

@@ -51,11 +51,11 @@ const SRV = (() => {
         again = false;
         for (let t0 of await tAll()) {
           if (!t0.sid) continue;                                    // solo le trasferte assegnate dal titolare
-          if (!t0.sdir) {                                           // cartella non ancora associata: controllo se nel frattempo il titolare l'ha associata
-            const m = AUTH.trips().find(q => q.uid === t0.sid);
-            if (!m || !m.cartella_tecnico) continue;                // resta tutto nel telefono
-            t0 = await mutate(t0.id, x => { x.sdir = m.cartella_tecnico; x.svd = ''; }) || { ...t0, sdir: m.cartella_tecnico, svd: '' };
-          }
+          const m = AUTH.trips().find(q => q.uid === t0.sid);
+          if (!m) continue;                                         // il titolare l'ha tolta o riassegnata: non invio più nulla
+          const nd = m.cartella_tecnico || '';                      // cartella associata (o cambiata, o tolta) dal titolare
+          if (nd !== (t0.sdir || '')) t0 = await mutate(t0.id, x => { x.sdir = nd; x.svd = ''; }) || { ...t0, sdir: nd, svd: '' };
+          if (!t0.sdir) continue;                                   // cartella non associata: resta tutto nel telefono
           const dir = t0.sdir, cart = dir + '/scontrini';
           if (t0.svd !== dir) {                                    // cartella nuova, oppure la trasferta è stata rinominata
             await call('/api/mkdir?path=' + encodeURIComponent(cart), { method: 'POST' });

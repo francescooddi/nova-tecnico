@@ -361,6 +361,7 @@ async function render() {
   const msg = ui.msg ? `<div class="msg">${esc(ui.msg)}</div>` : '';
   ui.msg = '';
   if (!AUTH.loggedIn() || AUTH.mustLock()) { $('#app').innerHTML = hero + msg + AUTH.view(); return; }
+  if (NOTI.richiesta()) { $('#app').innerHTML = hero + msg + NOTI.schermata(); return; }
   const cur = await kvGet('cur');
   if (ui.view === 'home' && cur && !ui.nohome) { const t = await tGet(cur); if (t && t.status === 'open') { ui.view = 'trip'; } else await kvSet('cur', null); }
   ui.nohome = true;
@@ -386,7 +387,7 @@ const RT = { none: 'Nessuno', fosber: 'Fosber', nova: 'Nova' };
 const rtGet = uid => { try { return localStorage.getItem('tec_rt_' + uid) || 'fosber'; } catch { return 'fosber'; } };
 const rtSet = (uid, v) => { try { localStorage.setItem('tec_rt_' + uid, v); } catch {} };
 // tipo di trasferta (Italia / EU / Extra EU): scelto all'avvio, poi viaggia con le ore importate nel resoconto mensile
-const TT = { ita: 'Italia', eu: 'EU', noeu: 'Extra EU' };
+const TT = { uff: 'Ufficio', ita: 'Italia', eu: 'EU', noeu: 'Extra EU' };
 const ttGet = uid => { try { return localStorage.getItem('tec_tt_' + uid) || ''; } catch { return ''; } };
 const ttSet = (uid, v) => { try { localStorage.setItem('tec_tt_' + uid, v); } catch {} };
 const ttSelect = (uid, sel) => `<label>Tipo di trasferta<select data-tt="${esc(uid)}"><option value="">— scegli —</option>${Object.keys(TT).map(k => `<option value="${k}"${k === sel ? ' selected' : ''}>${TT[k]}</option>`).join('')}</select></label>`;
@@ -407,9 +408,13 @@ async function viewHome() {
     <small>${ts ? 'Aggiornato ' + new Date(ts).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Mai aggiornato'}${err ? ' · ⚠️ ' + esc(err) : ''}</small>
     <button class="sec small" data-act="trefresh">🔄 Aggiorna</button></div>`;
   const chiuse = loc.filter(t => t.status === 'closed' && !t.sid).sort((a, b) => b.created - a.created);
+  const tolte = AUTH.stamp() && !AUTH.err() ? loc.filter(t => t.sid && !tr.some(x => x.uid === t.sid)).sort((a, b) => b.created - a.created) : [];   // il titolare le ha tolte o riassegnate
+  const boxTolte = tolte.length ? `<div class="box"><small>⚠️ Non più assegnate a te</small><br><small>Il titolare ha tolto o riassegnato queste trasferte: i dati restano nel telefono ma non vengono più inviati.</small>
+    ${tolte.map(t => `<a class="fld" data-act="detail" data-id="${esc(t.id)}">📅 <b>${esc(t.name)}</b>${t.status === 'open' ? ' <small>· aperta</small>' : ''}<br><small>${periodo(t.inizio, t.fine)}</small></a>`).join('')}</div>` : '';
   const bio = await AUTH.bioOk();
   return `<h1>Ciao ${esc((u.name || '').split(' ')[0])}</h1>
   ${list}
+  ${boxTolte}
   <h1>Ore del mese</h1>
   <button data-act="mese">🗓 Rapporto ore mensile</button>
   <button class="sec" data-act="srvopen">💻 Server: ${esc(await SRV.label())}</button>
@@ -540,6 +545,7 @@ const actions = {
   ...SRV.actions,
   ...AUTH.actions,
   ...MESE.actions,
+  ...NOTI.actions,
   tview(el) { ui.uid = el.dataset.uid; ui.view = 'tv'; },
   async tstart(el) {
     const x = AUTH.trips().find(q => q.uid === el.dataset.uid); if (!x) return;

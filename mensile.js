@@ -6,7 +6,7 @@ const MESE = (() => {
   const VOCI = ['Viaggio', 'Lavoro', 'Ferie', 'Malattia', 'Hr di permesso', 'Riposo Compensativo'];
   const DEF8 = new Set(['Viaggio', 'Lavoro']);              // ore proposte da sole; le altre le scrive sempre il tecnico
   const LUOGHI = ['Ufficio', 'Trasferta Italia', 'Trasferta EU', 'Trasferta Extra EU'];   // dove: obbligatorio per Lavoro e Viaggio
-  const LUOGO_TT = { ita: 'Trasferta Italia', eu: 'Trasferta EU', noeu: 'Trasferta Extra EU' };   // tipo scelto all'avvio della trasferta
+  const LUOGO_TT = { uff: 'Ufficio', ita: 'Trasferta Italia', eu: 'Trasferta EU', noeu: 'Trasferta Extra EU' };   // tipo scelto all'avvio della trasferta
   const CON_LUOGO = new Set(['Viaggio', 'Lavoro']);
   const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
   const MESI_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -66,6 +66,8 @@ const MESE = (() => {
     const rows = x.rows, { err, perGiorno } = controlla(rows), { t, tl, tot } = totali(rows), oreLav = Object.values(tl).reduce((a, b) => a + b, 0);
     const [y, m] = cur.split('-').map(Number);
     const stato = x.rep ? (x.rep.sv ? '✅ Rapporto inviato a OneDrive.' : '⏳ Rapporto creato: parte appena c\'è rete.') : '';
+    const adesso = mk(iso(new Date())), [ay, am] = adesso.split('-').map(Number), precedente = mk(iso(new Date(ay, am - 2, 1)));
+    const puoIndietro = cur === adesso && !(all[precedente] && all[precedente].rep);   // solo il mese scorso, e solo se il suo rapporto non è ancora stato inviato
     const card = r => {
       const multi = rows.filter(q => q.d === r.d).length > 1;
       const html = `<div class="box day" id="mr-${r.id}">
@@ -80,16 +82,23 @@ const MESE = (() => {
       </div>`;
       return html;
     };
-    const riep = Object.keys(t).length ? `<div class="box"><small>Riepilogo ${MESI[m - 1]}</small>${VOCI.filter(v => t[v]).map(v => `<div class="row"><span>${v}</span><b style="flex:0 0 auto">${fh(t[v])} h · ${gg(t[v])}</b></div>`).join('')}
-      ${Object.keys(tl).length ? `<div class="row"><span><b>Ore di lavoro</b> (Lavoro + Viaggio)</span><b style="flex:0 0 auto">${fh(oreLav)} h · ${gg(oreLav)}</b></div>` + LUOGHI.filter(v => tl[v]).map(v => `<div class="row"><span>&nbsp;&nbsp;· ${v}</span><b style="flex:0 0 auto">${fh(tl[v])} h · ${gg(tl[v])}</b></div>`).join('') : ''}
-      <div class="row"><span><b>Totale</b></span><b style="flex:0 0 auto">${fh(tot)} h · ${gg(tot)}</b></div><small>Giornata = 8 ore</small></div>` : '';
+    const nGg = new Date(y, m, 0).getDate(), primo = (new Date(y, m - 1, 1).getDay() + 6) % 7, oggi = iso(new Date());
+    const segnati = new Set(rows.filter(r => r.n).map(r => r.d));
+    let celle = '<i></i>'.repeat(primo);
+    for (let d = 1; d <= nGg; d++) {
+      const ds = `${cur}-${String(d).padStart(2, '0')}`, wd = parse(ds).getDay();
+      celle += `<a class="cd${segnati.has(ds) ? ' ok' : ''}${wd === 0 || wd === 6 ? ' we' : ''}${ds === oggi ? ' oggi' : ''}" data-act="mday" data-d="${ds}">${d}</a>`;
+    }
+    const mancano = [...Array(nGg)].map((_, i) => `${cur}-${String(i + 1).padStart(2, '0')}`).filter(d => ![0, 6].includes(parse(d).getDay()) && d <= oggi && !segnati.has(d)).length;
+    const calendario = `<div class="box"><div class="calh"><span>L</span><span>M</span><span>M</span><span>G</span><span>V</span><span>S</span><span>D</span></div><div class="calg">${celle}</div>
+      <small>🟩 giorni già inseriti · ${mancano ? `<b style="color:#f59e0b">${mancano} giorni feriali senza ore</b> (tocca un giorno per aggiungerlo)` : 'nessun giorno feriale mancante'}</small></div>`;
     return `<h1>🗓 Ore mensili</h1>
-    <div class="row"><button class="sec small" data-act="mprev">◀</button><div style="text-align:center;font-weight:700;align-self:center;flex:2">${MESI[m - 1]} ${y}</div><button class="sec small" data-act="mnext">▶</button></div>
+    <div class="row"><button class="sec small" data-act="mprev"${puoIndietro ? '' : ' disabled'}>◀</button><div style="text-align:center;font-weight:700;align-self:center;flex:2">${MESI[m - 1]} ${y}</div><button class="sec small" data-act="mnext"${cur < adesso ? '' : ' disabled'}>▶</button></div>
+    ${calendario}
     ${err.length ? `<div class="msg"><b style="color:#f59e0b">Da sistemare:</b><br>${err.slice(0, 8).map(esc).join('<br>')}${err.length > 8 ? '<br>…' : ''}</div>` : ''}
     ${rows.map(card).join('') || '<small>Nessuna riga in questo mese.</small>'}
     <button data-act="madd">+ Aggiungi giorno</button>
     <button class="sec" data-act="mimport">⬇️ Porta le ore delle trasferte</button>
-    ${riep}
     ${stato ? `<div class="box"><small>${stato}</small></div>` : ''}
     <button class="sec" data-act="mpdf" ${rows.length ? '' : 'disabled'}>📤 Invia il rapporto del mese</button>
     <small>Il rapporto va direttamente nella cartella del titolare su OneDrive: sul telefono non ne resta nessuna copia.</small>
@@ -100,8 +109,17 @@ const MESE = (() => {
   const actions = {
     mese() { cur = mk(iso(new Date())); ui.view = 'mese'; },
     mback() { ui.view = 'home'; },
-    mprev() { const [y, m] = cur.split('-').map(Number); cur = mk(iso(new Date(y, m - 2, 1))); },
-    mnext() { const [y, m] = cur.split('-').map(Number); cur = mk(iso(new Date(y, m, 1))); },
+    async mprev() {
+      const adesso = mk(iso(new Date())), [ay, am] = adesso.split('-').map(Number), pr = mk(iso(new Date(ay, am - 2, 1))), all = await load();
+      if (cur === adesso && !(all[pr] && all[pr].rep)) cur = pr;
+    },
+    mnext() { const adesso = mk(iso(new Date())); if (cur < adesso) { const [y, m] = cur.split('-').map(Number); cur = mk(iso(new Date(y, m, 1))); } },
+    async mday(el) {
+      const d = el.dataset.d, x = (await load())[cur];
+      const ex = x && x.rows.find(r => r.d === d);
+      if (ex) { const e = document.getElementById('mr-' + ex.id); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'center' }); return false; }
+      await upd(cur, x => { x.rows.push({ id: rid(), d, n: 'Lavoro', l: '', h: '8' }); ordina(x.rows); });
+    },
     async madd() {
       await upd(cur, x => {
         const oggi = iso(new Date());
@@ -288,5 +306,11 @@ const MESE = (() => {
     return n;
   }
 
-  return { view, actions, sync };
+  // stato per il promemoria: il rapporto del mese scorso è stato inviato?
+  async function scorsoInviato() {
+    const [y, m] = mk(iso(new Date())).split('-').map(Number), pr = mk(iso(new Date(y, m - 2, 1))), x = (await load())[pr];
+    return !!(x && x.rep);
+  }
+  function vaiScorso() { const [y, m] = mk(iso(new Date())).split('-').map(Number); cur = mk(iso(new Date(y, m - 2, 1))); ui.view = 'mese'; }
+  return { view, actions, sync, scorsoInviato, vaiScorso };
 })();

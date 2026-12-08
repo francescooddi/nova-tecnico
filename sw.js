@@ -1,5 +1,5 @@
-const V = 'nova-tecnico-v7';
-const FILES = ['./', './index.html', './app.js', './ore.js', './mensile.js', './auth.js', './nserver.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const V = 'nova-tecnico-v9';
+const FILES = ['./', './index.html', './app.js', './ore.js', './mensile.js', './auth.js', './nserver.js', './notifiche.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
@@ -17,4 +17,22 @@ self.addEventListener('fetch', e => {
       return res;
     }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))
   );
+});
+
+// notifiche push dal server Nova
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Nova Tecnici', body: e.data ? e.data.text() : '' }; }
+  const urg = !!d.urgent;
+  e.waitUntil(self.registration.showNotification(d.title || 'Nova Tecnici', {
+    body: d.body || '', icon: './icon-192.png', badge: './icon-192.png', tag: d.tag || 'nova', renotify: true,
+    requireInteraction: urg || d.kind === 'trasferta', vibrate: urg ? [500, 200, 500, 200, 900, 200, 900] : [200, 100, 200],
+    data: { kind: d.kind || '' }
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => {
+    for (const c of cs) { if ('focus' in c) return c.focus(); }
+    return self.clients.openWindow('./');
+  }));
 });
