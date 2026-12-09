@@ -283,9 +283,26 @@ const MESE = (() => {
 
   // ---------- server ----------
   // JSON dei dati: Tecnici/<Nome>/Ore mensili · PDF: Report Mensili/<AAAA-MM Mese>/
+  // il titolare ha riaperto o azzerato un mese: toglie il rapporto già inviato (o tutto il mese) e conferma al server
+  async function riaperture() {
+    let R = {}; try { R = (await (await SRV.call('/api/ore/riaperture', { timeout: 8000 })).json()).riaperture || {}; } catch { return 0; }
+    let n = 0;
+    for (const m of Object.keys(R)) {
+      const az = !!R[m].azzera, all = await load(), x = all[m];
+      if (x) {
+        if (x.rep && x.rep.key) { try { await bDel(x.rep.key); } catch {} }
+        if (az) delete all[m]; else { x.rep = null; x.mod = Date.now(); x.svmod = 0; }
+        await kvSet('mesi', all);
+      }
+      try { await SRV.call('/api/ore/riaperture/ok', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mese: m }), timeout: 8000 }); } catch { continue; }
+      ui.msg = (az ? 'Il titolare ha azzerato le ore di ' : 'Il titolare ha riaperto le ore di ') + MESI[+m.slice(5) - 1] + ' ' + m.slice(0, 4) + (az ? ': compilale da capo.' : ': controllale e invia di nuovo il rapporto.'); n++;
+    }
+    return n;
+  }
   async function sync(put) {
     let n = 0;
     const u = AUTH.user(); if (!u) return 0;
+    n += await riaperture();
     const dir = 'Tecnici/' + (u.folder || clean(u.name)) + '/Ore mensili';
     const all = await load();
     for (const m of Object.keys(all)) {

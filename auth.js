@@ -120,7 +120,7 @@ const AUTH = (() => {
     if (document.hidden) hiddenAt = Date.now();
     else {
       if (bioOn() && hiddenAt && Date.now() - hiddenAt > 60000 && !locked && loggedIn()) { locked = true; render(); }
-      else if (loggedIn() && hiddenAt && Date.now() - hiddenAt > 60000) refresh().then(() => { if (ui.view === 'home') render(); });
+      else if (loggedIn() && hiddenAt && Date.now() - hiddenAt > 60000) refresh().then(() => { SRV.sync(); if (ui.view === 'home') render(); });
     }
   });
 
