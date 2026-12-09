@@ -371,6 +371,7 @@ async function render() {
   if (ui.view === 'tv') h = await viewTv();
   else if (ui.view === 'mese') h = await MESE.view();
   else if (ui.view === 'trip') h = await viewTrip(cur);
+  else if (ui.view === 'arch') h = await viewArchivio();
   else if (ui.view === 'detail') h = await viewDetail();
   else if (ui.view === 'od') h = await viewOd();
   else if (ui.view === 'srv') h = await SRV.view();
@@ -393,6 +394,36 @@ const ttGet = uid => { try { return localStorage.getItem('tec_tt_' + uid) || '';
 const ttSet = (uid, v) => { try { localStorage.setItem('tec_tt_' + uid, v); } catch {} };
 const ttSelect = (uid, sel) => `<label>Tipo di trasferta<select data-tt="${esc(uid)}"><option value="">— scegli —</option>${Object.keys(TT).map(k => `<option value="${k}"${k === sel ? ' selected' : ''}>${TT[k]}</option>`).join('')}</select></label>`;
 
+// ---------- archivio trasferte ----------
+// archiviata = chiusa dal tecnico oppure già terminata (data di fine passata)
+const isArch = (x, bySid, oggi) => { const l = bySid[x.uid]; return x.fine < oggi || !!(l && l.status === 'closed'); };
+async function archivioElenco() {
+  const oggi = isoD(new Date()), loc = await tAll(), bySid = {}; loc.forEach(t => { if (t.sid) bySid[t.sid] = t; });
+  const q = (ui.aq || '').trim().toLowerCase();
+  const voci = AUTH.trips().filter(x => isArch(x, bySid, oggi)).map(x => ({ a: true, uid: x.uid, nome: x.nome, luogo: x.luogo || '', inizio: x.inizio, fine: x.fine, cart: x.cartella_tecnico || '', l: bySid[x.uid] }))
+    .concat(loc.filter(t => !t.sid && t.status === 'closed').map(t => { const d = t.inizio || isoD(new Date(t.created)); return { a: false, id: t.id, nome: t.name, luogo: t.luogo || '', inizio: d, fine: d, cart: '', l: t }; }))
+    .filter(v => !q || (v.nome + ' ' + v.luogo + ' ' + v.cart).toLowerCase().includes(q))
+    .sort((a, b) => a.fine < b.fine ? 1 : a.fine > b.fine ? -1 : 0);
+  if (!voci.length) return `<div class="box"><small>${q ? 'Nessuna trasferta trovata.' : 'Nessuna trasferta archiviata: qui finiscono quelle chiuse o terminate.'}</small></div>`;
+  let out = '', anno = '';
+  for (const v of voci) {
+    const y = v.fine.slice(0, 4); if (y !== anno) { anno = y; out += `<h1 style="margin-top:14px">${y}</h1>`; }
+    const l = v.l, tag = [];
+    if (l && l.ore && l.ore.firma) tag.push('✍️ firmato');
+    if (l && l.rep) tag.push(l.rep.sv ? '☁️ rapporto sul server' : '⏳ rapporto in coda');
+    if (l && l.collages && l.collages.length) tag.push('🖼 ' + l.collages.length + ' collage');
+    out += `<a class="fld" data-act="${v.a ? 'tview' : 'detail'}" ${v.a ? `data-uid="${esc(v.uid)}"` : `data-id="${esc(v.id)}"`}>📅 <b>${esc(v.nome)}</b>${l && l.status === 'closed' ? ' <small>· chiusa</small>' : ''}<br><small>${periodo(v.inizio, v.fine)}${v.luogo ? ' · ' + esc(v.luogo) : ''}${tag.length ? ' · ' + tag.join(' · ') : ''}</small></a>`;
+  }
+  return `<div class="box">${out}</div>`;
+}
+async function viewArchivio() {
+  return `<h1>🗂 Archivio trasferte</h1><small>Trasferte chiuse o terminate: toccane una per rivedere ore, rapporto e collage.</small>
+  <input type="search" id="aq" placeholder="Cerca per nome, luogo o BES" value="${esc(ui.aq || '')}" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div id="archl">${await archivioElenco()}</div>
+  <button class="sec" data-act="back" style="margin-top:14px">← Indietro</button>`;
+}
+document.addEventListener('input', e => { if (e.target.id === 'aq') { ui.aq = e.target.value; archivioElenco().then(h => { const el = document.getElementById('archl'); if (el) el.innerHTML = h; }); } });
+
 async function viewHome() {
   const u = AUTH.user(), oggi = isoD(new Date());
   const loc = await tAll(), bySid = {};
@@ -402,10 +433,11 @@ async function viewHome() {
     const l = bySid[x.uid], st = l ? (l.status === 'open' ? ' <small style="color:var(--verde)">● in corso</small>' : ' <small>· chiusa</small>') : '';
     return `<a class="fld" data-act="tview" data-uid="${esc(x.uid)}">📅 <b>${esc(x.nome)}</b>${st}${x.cartella_tecnico ? '' : ' <small style="color:#f59e0b">⚠️ cartella non associata</small>'}<br><small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}</small></a>`;
   };
-  const prox = tr.filter(x => x.fine >= oggi), pass = tr.filter(x => x.fine < oggi).reverse();
+  const prox = tr.filter(x => !isArch(x, bySid, oggi)), pass = tr.filter(x => isArch(x, bySid, oggi));
   const ts = AUTH.stamp(), err = AUTH.err();
+  const nArch = pass.length + loc.filter(t => !t.sid && t.status === 'closed').length;
   const list = `<div class="box"><small>Trasferte assegnate a te</small>${prox.length ? prox.map(card).join('') : '<br><small>Nessuna trasferta in programma.</small>'}
-    ${pass.length ? `<details><summary><small>Passate (${pass.length})</small></summary>${pass.map(card).join('')}</details>` : ''}
+    ${nArch ? `<button class="sec small" data-act="archivio">🗂 Archivio trasferte (${nArch})</button>` : ''}
     <small>${ts ? 'Aggiornato ' + new Date(ts).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Mai aggiornato'}${err ? ' · ⚠️ ' + esc(err) : ''}</small>
     <button class="sec small" data-act="trefresh">🔄 Aggiorna</button></div>`;
   const chiuse = loc.filter(t => t.status === 'closed' && !t.sid).sort((a, b) => b.created - a.created);
@@ -546,7 +578,8 @@ const actions = {
   ...AUTH.actions,
   ...MESE.actions,
   ...NOTI.actions,
-  tview(el) { ui.uid = el.dataset.uid; ui.view = 'tv'; },
+  archivio() { ui.view = 'arch'; ui.aq = ''; ui.from = ''; },
+  tview(el) { ui.from = ui.view === 'arch' ? 'arch' : ''; ui.uid = el.dataset.uid; ui.view = 'tv'; },
   async tstart(el) {
     const x = AUTH.trips().find(q => q.uid === el.dataset.uid); if (!x) return;
     const l = (await tAll()).find(q => q.sid === x.uid);
@@ -593,8 +626,8 @@ const actions = {
     } catch (e) { ui.msg = 'Errore: ' + e.message; }
     busy(false); sync();
   },
-  detail(el) { ui.tid = el.dataset.id; ui.view = 'detail'; },
-  async back() { ui.view = 'home'; },
+  detail(el) { ui.from = ui.view === 'arch' ? 'arch' : ui.from; ui.tid = el.dataset.id; ui.view = 'detail'; },
+  async back() { if (ui.from === 'arch' && (ui.view === 'tv' || ui.view === 'detail')) { ui.view = 'arch'; } else { ui.view = 'home'; ui.from = ''; } },
   async save(el) {
     const t = await tGet(ui.tid);
     await saveFiles(t, t.collages.filter(c => c.key === el.dataset.key)); return false;
