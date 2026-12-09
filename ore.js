@@ -72,8 +72,18 @@ const ORE = (() => {
     get(k, def) { try { return localStorage.getItem('nc_' + k) || def; } catch (e) { return def; } },
     set(k, v) { try { localStorage.setItem('nc_' + k, v); } catch (e) { /* niente */ } }
   };
+  // Dati dal nome della cartella assegnata dal titolare: «BES 26 50960_CLIENTE_[STATO]_Referente»
+  // (lo stato, a volte assente, si ignora: il tipo di trasferta lo sceglie il tecnico). Se il nome non segue lo schema non si compila nulla.
+  function datiCartella(path) {
+    const nome = String(path || '').split('/').filter(Boolean).pop() || '';
+    const p = nome.split('_').map(s => s.trim()).filter(Boolean), m = p[0] && /^BES\s*(\d{2})\s*(\d+)/i.exec(p[0]);
+    if (!m || p.length < 2) return {};
+    const ult = p.length >= 3 ? p[p.length - 1] : '', stato = p.length === 3 && /^[A-Z]{2,3}$/.test(ult);   // «BES_Cliente_IR»: l'ultimo pezzo è lo stato, non il referente
+    return { bes: `BES ${m[1]} ${m[2]}`, cliente: p[1], contatto: stato ? '' : ult };
+  }
+  const cartellaDi = t => { try { const m = typeof AUTH !== 'undefined' && AUTH.trips().find(q => q.uid === t.sid); return (m && m.cartella_tecnico) || t.sdir || ''; } catch (e) { return t.sdir || ''; } };
   const nuovaOre = () => ({
-    contatto: '', extra: [], jobs: '', bes: '', garanzia: '', safety: '',
+    cliente: '', contatto: '', extra: [], jobs: '', bes: '', garanzia: '', safety: '',
     tecnicoUser: ME().username, tecnicoNome: ME().name, layout: 'fosber',
     giorni: [], skip: [], firma: null, dataFirma: ''
   });
@@ -90,6 +100,13 @@ const ORE = (() => {
     const lay = t.rtype === 'nova' ? 'nova' : 'fosber';
     if (o.layout !== lay) { o.layout = lay; ch = true; }
     if (!o.jobs && t.luogo) { o.jobs = t.luogo; ch = true; }
+    const cd = datiCartella(cartellaDi(t));                    // precompila Customer / Contact / BES; ciò che il tecnico ha cambiato a mano non si tocca più
+    o.auto = o.auto || {};
+    for (const k of ['cliente', 'contatto', 'bes']) {
+      const v = cd[k]; if (!v) continue;
+      if (!o[k] || o[k] === o.auto[k]) { if (o[k] !== v) { o[k] = v; ch = true; } }
+      if (o.auto[k] !== v) { o.auto[k] = v; ch = true; }
+    }
     const oggi = iso(new Date()), start = (t.inizio && t.inizio <= oggi) ? t.inizio : iso(new Date(t.created));
     const have = new Set(o.giorni.map(g => g.d)), skip = new Set(o.skip);
     let d = start, n = 0;
@@ -138,7 +155,8 @@ const ORE = (() => {
     return `<h1>⏱ Ore di lavoro</h1>
     <small>${esc(t.name)} · ${t.rtype === 'nova' ? 'modello Nova' : 'modello Fosber'}</small>
     <div class="box">
-      <label>Customer<input type="text" value="${esc(t.name)}" disabled></label>
+      <label>Customer<input type="text" data-f="cliente" value="${esc(o.cliente || t.name)}" autocapitalize="characters" autocomplete="off"></label>
+      ${o.auto && (o.auto.cliente || o.auto.contatto || o.auto.bes) ? '<small>Customer, Contact e BES sono presi dal nome della cartella assegnata dal titolare: puoi correggerli.</small>' : ''}
       <label>Contact<input type="text" data-f="contatto" value="${esc(o.contatto)}" placeholder="Nome del referente" autocapitalize="words" autocomplete="off"></label>
       <label>Names of technicians</label>
       <div class="chips"><span class="chip">${esc(o.tecnicoNome)}</span></div>
@@ -296,7 +314,7 @@ const ORE = (() => {
         const head = 'CUSTOMER CARE DEPARTMENT', hs = 167.9 / fB.widthOfTextAtSize(head, 1);
         pg.drawText(head, { x: 313.95, y: H - (27.38 + 0.905 * hs), size: hs, font: fB, color: nero });
       }
-      tx(t.name, 115.3, 134.5, fBI, 10, 330);
+      tx(o.cliente || t.name, 115.3, 134.5, fBI, 10, 330);
       if (L.extra) tx(o.bes, 455.85, 134.5, fBI, 10, 104);
       tx(o.contatto, 105.87, 146.5, fBI, 10, 340);
       tx(tecnici, 174.22, 158.5, fBI, 10, 380);
