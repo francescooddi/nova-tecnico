@@ -214,7 +214,7 @@ const OD = {
   scope: 'Files.ReadWrite offline_access',
   redirect: location.origin + location.pathname,
   async clientId() { return (await kvGet('od_cid')) || ''; },
-  async connected() { return !!(await kvGet('od_tok')); },
+  async connected() { return false; },          // il tecnico non usa OneDrive in prima persona: crea cartelle e nomi solo il titolare o un amministratore (via server)
   b64(buf) { return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
   async login() {
     const cid = await this.clientId();
@@ -532,8 +532,7 @@ async function viewOd() {
   <div class="box"><small>Sfoglia: ${esc(path)}</small>
    ${st.length ? '<a class="fld" data-act="odup">⬆️ Livello superiore</a>' : ''}${list}${off}
    <button data-act="odpick">Scegli questa cartella</button>
-   <input type="text" id="newf" placeholder="Nuova cartella qui dentro">
-   <button class="sec" data-act="odnew">Crea e apri</button></div>
+   </div>
   <button class="sec" data-act="odlogin">Ricollega</button>
   <button class="sec" data-act="odlogout">Scollega</button>
   ${setup}${back}`;
@@ -579,15 +578,6 @@ const actions = {
     } catch (e) { ui.msg = 'Errore: ' + e.message; }
     busy(false); sync();
   },
-  async rename() {
-    const nn = clean($('#rin').value); if (!nn) return;
-    const id = await kvGet('cur');
-    if ((await tAll()).some(t => t.id !== id && t.name.toLowerCase() === nn.toLowerCase())) { ui.msg = `Esiste già una trasferta «${nn}».`; return; }
-    const t = await mutate(id, x => { x.name = nn; });
-    if (t.od && navigator.onLine && await OD.connected()) {
-      try { const u = await OD.rename(t.od.id, nn); await mutate(id, x => { x.od.name = nn; if (u) x.od.url = u; }); } catch (e) { /* offline: resta il vecchio nome remoto */ }
-    }
-  },
   async close() {
     if (!confirm('Chiudere la trasferta? Le foto originali verranno cancellate (restano i collage).')) return false;
     const id = await kvGet('cur');
@@ -630,11 +620,6 @@ const actions = {
     await kvSet('od_dest', { id: ui.odst[ui.odst.length - 1] || null, path: '/' + ui.odnames.join('/') });
     for (const t of await tAll()) if (t.collages.some(c => !c.up) || (t.rep && !t.rep.up)) await mutate(t.id, x => { x.od = null; });
     ui.msg = 'Cartella di destinazione scelta.'; sync();
-  },
-  async odnew() {
-    const n = clean($('#newf').value); if (!n) return;
-    try { const f = await OD.ensureFolder(ui.odst[ui.odst.length - 1] || null, n); ui.odst.push(f.id); ui.odnames.push(f.name); }
-    catch (e) { ui.msg = 'OneDrive: ' + e.message; }
   },
   async odsync() {
     if (!(await kvGet('od_dest'))) ui.msg = 'Scegli prima la cartella di destinazione.';

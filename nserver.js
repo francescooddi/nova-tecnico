@@ -53,6 +53,7 @@ const SRV = (() => {
           if (!t0.sid) continue;                                    // solo le trasferte assegnate dal titolare
           const m = AUTH.trips().find(q => q.uid === t0.sid);
           if (!m) continue;                                         // il titolare l'ha tolta o riassegnata: non invio più nulla
+          if (m.nome && clean(m.nome) && clean(m.nome) !== t0.name) t0 = await mutate(t0.id, x => { x.name = clean(m.nome); }) || { ...t0, name: clean(m.nome) };     // il titolare ha rinominato la trasferta (es. nome della cartella)
           const nd = m.cartella_tecnico || '';                      // cartella associata (o cambiata, o tolta) dal titolare
           if (nd !== (t0.sdir || '')) t0 = await mutate(t0.id, x => { x.sdir = nd; x.svd = ''; }) || { ...t0, sdir: nd, svd: '' };
           if (!t0.sdir) continue;                                   // cartella non associata: resta tutto nel telefono
