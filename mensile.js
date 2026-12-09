@@ -282,7 +282,7 @@ const MESE = (() => {
   }
 
   // ---------- server ----------
-  // Tecnici/<Nome>/Ore mensili: JSON dei dati (sempre) + PDF (quando creato)
+  // JSON dei dati: Tecnici/<Nome>/Ore mensili · PDF: Report Mensili/<AAAA-MM Mese>/
   async function sync(put) {
     let n = 0;
     const u = AUTH.user(); if (!u) return 0;
@@ -300,7 +300,7 @@ const MESE = (() => {
       }
       if (x.rep && !x.rep.sv) {
         const b = await bGet(x.rep.key);
-        if (b) { await put(dir, x.rep.name, b); await bDel(x.rep.key); const a = await load(); if (a[m] && a[m].rep) { a[m].rep.sv = true; await kvSet('mesi', a); } n++; }
+        if (b) { await put('Report Mensili/' + m + ' ' + MESI[+m.slice(5) - 1], x.rep.name, b); await bDel(x.rep.key); const a = await load(); if (a[m] && a[m].rep) { a[m].rep.sv = true; await kvSet('mesi', a); } n++; }
       }
     }
     return n;
