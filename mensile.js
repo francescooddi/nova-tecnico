@@ -219,10 +219,11 @@ const MESE = (() => {
     const pagine = []; let i = 0;
     pagine.push(righe.slice(0, PAGE_ROWS1)); i = PAGE_ROWS1;
     while (i < righe.length) { pagine.push(righe.slice(i, i + PAGE_ROWS)); i += PAGE_ROWS; }
+    const lv = {}; for (const r of rows) { const h = nh(r.h); if (h > 0 && CON_LUOGO.has(r.n) && r.l) { lv[r.l] = lv[r.l] || {}; lv[r.l][r.n] = (lv[r.l][r.n] || 0) + h; } }
     const { t, tl, tot } = totali(rows), oreLav = Object.values(tl).reduce((a, b) => a + b, 0);
     // spazio per riepilogo e firma: se non c'è nell'ultima pagina ne aggiungo una
     const lastRows = pagine[pagine.length - 1].length, baseUlt = pagine.length === 1 ? 215 : 120;
-    const libero = 800 - (baseUlt + 17 + RIGA * lastRows), servono = 14 * (Object.keys(t).length + Object.keys(tl).length) + 110;
+    const libero = 800 - (baseUlt + 17 + RIGA * lastRows), servono = 14 * Object.keys(t).length + 15 * Object.keys(tl).length + 13 * Object.values(lv).reduce((a, o) => a + Object.keys(o).length, 0) + 90;
     const extra = libero < servono ? 1 : 0;
     const totPag = pagine.length + extra;
     const txt = (pg, s, x0, base, font, size, maxW, col) => {
@@ -264,8 +265,11 @@ const MESE = (() => {
         txt(pg, 'Summary (1 day = 8 hours)', L, yb, fB, 11); yb += 4;
         for (const v of VOCI.filter(v => t[v])) { yb += 14; txt(pg, v, L + 6, yb, fR, 10); const h = fh(t[v]) + ' h  /  ' + gg(t[v]), w = fR.widthOfTextAtSize(h, 10); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10, font: fR, color: nero }); }
         if (Object.keys(tl).length) {
-          yb += 18; txt(pg, 'Working hours (Work + Travel)', L, yb, fB, 10.5); { const h = fh(oreLav) + ' h  /  ' + gg(oreLav), w = fB.widthOfTextAtSize(h, 10.5); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10.5, font: fB, color: nero }); }
-          for (const v of LUOGHI.filter(v => tl[v])) { yb += 14; txt(pg, v, L + 18, yb, fR, 10); const h = fh(tl[v]) + ' h  /  ' + gg(tl[v]), w = fR.widthOfTextAtSize(h, 10); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 10, font: fR, color: nero }); }
+          yb += 18; txt(pg, 'Working hours by location (Work and Travel shown separately)', L, yb, fB, 10.5);
+          for (const v of LUOGHI.filter(v => tl[v])) {
+            yb += 15; txt(pg, v, L + 6, yb, fB, 10); const h0 = fh(tl[v]) + ' h  /  ' + gg(tl[v]), w0 = fB.widthOfTextAtSize(h0, 10); pg.drawText(h0, { x: R - 14 - w0, y: H - yb, size: 10, font: fB, color: nero });
+            for (const [nm, q] of [['Work', lv[v].Lavoro], ['Travel', lv[v].Viaggio]]) if (q) { yb += 13; txt(pg, nm, L + 20, yb, fR, 9.5); const h = fh(q) + ' h  /  ' + gg(q), w = fR.widthOfTextAtSize(h, 9.5); pg.drawText(h, { x: R - 14 - w, y: H - yb, size: 9.5, font: fR, color: nero }); }
+          }
         }
         yb += 16; pg.drawLine({ start: { x: L, y: H - yb + 10 }, end: { x: R, y: H - yb + 10 }, thickness: 0.8, color: nero });
         txt(pg, 'Total', L + 6, yb + 2, fB, 11); const tt = fh(tot) + ' h  /  ' + gg(tot), tw = fB.widthOfTextAtSize(tt, 11); pg.drawText(tt, { x: R - 14 - tw, y: H - yb - 2, size: 11, font: fB, color: nero });
