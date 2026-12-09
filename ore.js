@@ -120,7 +120,7 @@ const ORE = (() => {
   let coda = Promise.resolve();
   const upd = fn => {
     const id = ui.oid;
-    coda = coda.then(() => mutate(id, t => { ensure(t); fn(t.ore, t); t.mod = Date.now(); })).catch(() => {});
+    coda = coda.then(() => mutate(id, t => { ensure(t); fn(t.ore, t); t.mod = Date.now(); t.omod = t.mod; })).catch(() => {});
     return coda;
   };
 
@@ -128,18 +128,21 @@ const ORE = (() => {
   const opzioni = sel => `<option value="">—</option>` + ORARI.map(o => `<option value="${o}"${o === sel ? ' selected' : ''}>${fmtOra(o)}</option>`).join('');
   const seg = (k, v, tx, cur) => `<button class="sec small seg${cur === v ? ' on' : ''}" data-act="oreset" data-k="${k}" data-v="${v}">${tx}</button>`;
 
+  // giorno di viaggio: solo inizio e fine (se per vecchi dati ci sono anche gli altri due orari, restano visibili)
+  const viaggio2 = g => g.n === 'Travel' && !g.a2 && !g.b2;
   function cardGiorno(g) {
     const m = minuti(g), isOther = g.n === 'Other';
     return `<div class="box day" id="dc-${g.d}">
       <div class="dayh"><b>${etichetta(g.d)}</b><label class="dcal" title="Cambia la data">📅<input type="date" data-d="${g.d}" data-k="d" value="${g.d}"></label><span>Ore: <b id="h-${g.d}">${fmtOre(m) || '—'}</b></span>
         <a class="x" data-act="oredel" data-d="${g.d}" title="Togli il giorno">✕</a></div>
-      <div class="tgrid">
+      ${viaggio2(g) ? `<div class="tgrid"><label>Inizio viaggio<select data-d="${g.d}" data-k="a1">${opzioni(g.a1)}</select></label>
+        <label>Fine viaggio<select data-d="${g.d}" data-k="b1">${opzioni(g.b1)}</select></label></div>` : `<div class="tgrid">
         <label>Da<select data-d="${g.d}" data-k="a1">${opzioni(g.a1)}</select></label>
         <label>A<select data-d="${g.d}" data-k="b1">${opzioni(g.b1)}</select></label>
         <label>Da<select data-d="${g.d}" data-k="a2">${opzioni(g.a2)}</select></label>
         <label>A<select data-d="${g.d}" data-k="b2">${opzioni(g.b2)}</select></label>
       </div>
-      <button class="sec small" data-act="oretipo" data-d="${g.d}">⏱ Orario standard</button>
+      <button class="sec small" data-act="oretipo" data-d="${g.d}">⏱ Orario standard</button>`}
       <label>Notes<select data-d="${g.d}" data-k="n"><option value="">—</option>${NOTE.map(n => `<option${n === g.n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <input type="text" data-d="${g.d}" data-k="x" id="x-${g.d}" placeholder="Scrivi la nota" autocomplete="off" value="${esc(g.x)}"${isOther ? '' : ' hidden'}>
     </div>`;
@@ -182,7 +185,15 @@ const ORE = (() => {
       ${firmata ? `<div class="sigprev"><img src="${await sigUrl(o.firma)}" alt="Firma"></div><small>Data firma: ${fmtData(o.dataFirma)}</small>` : '<small>Non ancora firmato.</small>'}
       <button data-act="orefirma">✍️ ${firmata ? 'Rifai la firma del cliente' : 'Firma del cliente'}</button>
     </div>
-    <button class="sec" data-act="orepdf">📄 ${firmata ? 'Crea di nuovo il PDF' : 'Crea PDF (senza firma cliente)'}</button>
+    <div class="box">
+      <small><b>1 · Copia per il cliente</b>: crea il PDF con i dati e le firme di adesso e apre l'invio (email, WhatsApp…). Non lo salva sul server: puoi darlo subito, anche prima di aver inserito il viaggio di ritorno.</small>
+      <button class="sec" data-act="orepdf">📤 ${firmata ? 'Invia copia firmata al cliente' : 'Invia copia al cliente (senza firma)'}</button>
+    </div>
+    <div class="box">
+      <small><b>2 · Salva sul server</b>: mette il PDF nella cartella della trasferta su OneDrive. Si fa quando vuoi, anche il giorno dopo con le ore del viaggio di ritorno: il file sul server si aggiorna e la firma resta.</small>
+      ${t.rep ? `<small>${t.rep.sv ? (t.omod && t.omod > (t.rep.omod || 0) ? '⚠️ Ci sono modifiche non ancora salvate sul server.' : '✅ Salvato sul server.') : '⏳ Salvataggio in attesa di rete.'}</small>` : '<small>Non ancora salvato sul server.</small>'}
+      <button data-act="oresrv">💾 ${t.rep ? 'Aggiorna sul server' : 'Salva sul server'}</button>
+    </div>
     <button class="sec" data-act="oreback" style="margin-top:14px">← Indietro</button>`;
   }
   async function sigUrl(key) { const b = await bGet(key); return b ? thumb(b) : ''; }
@@ -205,11 +216,24 @@ const ORE = (() => {
     if (el.tagName === 'INPUT' && el.dataset.k === 'd') { actions.oredata(el).then(() => render()); return; }
     if (el.tagName !== 'SELECT') return;
     const d = el.dataset.d, k = el.dataset.k, v = el.value;
-    upd(o => {
+    const pr = upd(o => {
       const g = o.giorni.find(x => x.d === d); if (!g) return;
+      if (k === 'n') {
+        if (v === 'Travel' && g.n !== 'Travel') {
+          g.bk = { a1: g.a1, b1: g.b1, a2: g.a2, b2: g.b2 };                       // si ricordano gli orari di prima, nel caso cambi idea
+          const tip = g.a1 === TIPICO.a1 && g.b1 === TIPICO.b1 && g.a2 === TIPICO.a2 && g.b2 === TIPICO.b2;
+          if (!g.b1 && g.b2) g.b1 = g.b2;
+          if (tip) { g.a1 = ''; g.b1 = ''; }                                       // orari standard mai toccati: il viaggio parte vuoto
+          g.a2 = ''; g.b2 = '';
+        } else if (v !== 'Travel' && g.n === 'Travel' && g.bk) {
+          if (!g.a1 && !g.b1) { g.a1 = g.bk.a1; g.b1 = g.bk.b1; g.a2 = g.bk.a2; g.b2 = g.bk.b2; }
+          delete g.bk;
+        }
+      }
       g[k] = v;
       const h = document.getElementById('h-' + d); if (h) h.textContent = fmtOre(minuti(g)) || '—';
     });
+    if (k === 'n') { const y = window.scrollY; pr.then(() => render()).then(() => window.scrollTo(0, y)); }
     if (k === 'n') { const x = document.getElementById('x-' + d); if (x) { x.hidden = v !== 'Other'; if (v === 'Other') x.focus(); } }
   });
 
@@ -374,16 +398,17 @@ const ORE = (() => {
     return new Blob([await out.save()], { type: 'application/pdf' });
   }
 
-  async function esporta(id) {
+  async function esporta(id, salva) {
     const t = await tGet(id);
     if (!window.PDFLib) throw new Error('Libreria PDF non caricata: riapri l\'app con la rete attiva una volta.');
     const blob = await buildPdf(t);
     const dd = (t.ore.dataFirma || iso(new Date())).split('-').reverse().join('-');
     const nome = (clean(t.name) || 'trasferta') + (t.sfx || '') + '_' + dd + '.pdf', key = `${id}/ore.pdf`;
+    if (!salva) { mostraPdf(blob, nome); return; }                 // copia per il cliente: niente server
     await bPut(key, blob);
-    await mutate(id, x => { x.rep = { key, name: nome, sv: false }; });
+    await mutate(id, x => { x.rep = { key, name: nome, sv: false, omod: x.omod || 0 }; });
     srvKick();
-    mostraPdf(blob, nome);
+    ui.msg = navigator.onLine ? 'PDF salvato: sta partendo verso la cartella della trasferta.' : 'PDF creato: sarà salvato sul server appena c\'è rete.';
   }
 
   // ---------- azioni ----------
@@ -463,7 +488,12 @@ const ORE = (() => {
     },
     async orepdf() {
       busy(true);
-      try { await esporta(ui.oid); } catch (e) { ui.msg = 'Errore PDF: ' + (e.message || e); }
+      try { await esporta(ui.oid, false); } catch (e) { ui.msg = 'Errore PDF: ' + (e.message || e); }
+      busy(false); return true;
+    },
+    async oresrv() {
+      busy(true);
+      try { await esporta(ui.oid, true); } catch (e) { ui.msg = 'Errore PDF: ' + (e.message || e); }
       busy(false); return true;
     }
   };

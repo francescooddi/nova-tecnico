@@ -1,4 +1,4 @@
-const V = 'nova-tecnico-v19';
+const V = 'nova-tecnico-v20';
 const FILES = ['./', './index.html', './app.js', './ore.js', './mensile.js', './auth.js', './nserver.js', './notifiche.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
