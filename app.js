@@ -340,6 +340,7 @@ window.addEventListener('online', sync);
 
 // ---------- interfaccia ----------
 const ui = { view: 'home', tid: null, msg: '', uid: null, odst: [], odnames: [] };
+if (/[?&]home=1/.test(location.search)) ui.nohome = true;       // aperta dall'app titolare («Mie»): parte dall'elenco delle trasferte, non da quella in corso
 let urls = [];
 const hero = '<div class="hero"><img src="sfondo.jpg" alt="Nova Automation"></div>';
 let installEvt = null;
@@ -360,7 +361,7 @@ async function render() {
   urls.forEach(URL.revokeObjectURL); urls = [];
   const msg = ui.msg ? `<div class="msg">${esc(ui.msg)}</div>` : '';
   ui.msg = '';
-  if (!AUTH.loggedIn() || AUTH.mustLock()) { $('#app').innerHTML = hero + msg + AUTH.view(); return; }
+  if (AUTH.needsView()) { $('#app').innerHTML = hero + msg + AUTH.view(); return; }
   if (NOTI.richiesta()) { $('#app').innerHTML = hero + msg + NOTI.schermata(); return; }
   const cur = await kvGet('cur');
   if (ui.view === 'home' && cur && !ui.nohome) { const t = await tGet(cur); if (t && t.status === 'open') { ui.view = 'trip'; } else await kvSet('cur', null); }

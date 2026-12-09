@@ -100,11 +100,11 @@ const ORE = (() => {
     const lay = t.rtype === 'nova' ? 'nova' : 'fosber';
     if (o.layout !== lay) { o.layout = lay; ch = true; }
     if (!o.jobs && t.luogo) { o.jobs = t.luogo; ch = true; }
-    const cd = datiCartella(cartellaDi(t));                    // precompila Customer / Contact / BES; ciò che il tecnico ha cambiato a mano non si tocca più
+    const cd = datiCartella(cartellaDi(t));                    // Customer / Contact / BES vengono dal nome della cartella assegnata dal titolare: il tecnico non li modifica
     o.auto = o.auto || {};
     for (const k of ['cliente', 'contatto', 'bes']) {
       const v = cd[k]; if (!v) continue;
-      if (!o[k] || o[k] === o.auto[k]) { if (o[k] !== v) { o[k] = v; ch = true; } }
+      if (o[k] !== v) { o[k] = v; ch = true; }
       if (o.auto[k] !== v) { o.auto[k] = v; ch = true; }
     }
     const oggi = iso(new Date()), start = (t.inizio && t.inizio <= oggi) ? t.inizio : iso(new Date(t.created));
@@ -155,15 +155,15 @@ const ORE = (() => {
     return `<h1>⏱ Ore di lavoro</h1>
     <small>${esc(t.name)} · ${t.rtype === 'nova' ? 'modello Nova' : 'modello Fosber'}</small>
     <div class="box">
-      <label>Customer<input type="text" data-f="cliente" value="${esc(o.cliente || t.name)}" autocapitalize="characters" autocomplete="off"></label>
-      ${o.auto && (o.auto.cliente || o.auto.contatto || o.auto.bes) ? '<small>Customer, Contact e BES sono presi dal nome della cartella assegnata dal titolare: puoi correggerli.</small>' : ''}
-      <label>Contact<input type="text" data-f="contatto" value="${esc(o.contatto)}" placeholder="Nome del referente" autocapitalize="words" autocomplete="off"></label>
+      <label>Customer<input type="text" value="${esc(o.cliente || t.name)}" disabled></label>
+      ${o.auto && (o.auto.cliente || o.auto.contatto || o.auto.bes) ? '<small>Customer, Contact e BES sono presi dal nome della cartella assegnata dal titolare e non si modificano.</small>' : ''}
+      <label>Contact<input type="text" data-f="contatto" value="${esc(o.contatto)}" ${o.auto && o.auto.contatto ? 'disabled' : ''} placeholder="Nome del referente" autocapitalize="words" autocomplete="off"></label>
       <label>Names of technicians</label>
       <div class="chips"><span class="chip">${esc(o.tecnicoNome)}</span></div>
       ${o.extra.length ? `<div class="chips">${o.extra.map((n, i) => `<span class="chip">${esc(n)} <a data-act="oretecdel" data-i="${i}">✕</a></span>`).join('')}</div>` : ''}
       <div class="row"><input type="text" id="tecnew" placeholder="Aggiungi un altro tecnico" autocapitalize="words" autocomplete="off"><button class="sec small" data-act="oretecadd" style="flex:0 0 38%">Aggiungi</button></div>
       <label>Jobs<input type="text" data-f="jobs" value="${esc(o.jobs)}" placeholder="es. Linea 2 – quadro principale" autocomplete="off"></label>
-      ${fosber ? `<label>N. BES (facoltativo)<input type="text" data-f="bes" value="${esc(o.bes)}" placeholder="es. BES 26 38355" autocomplete="off"></label>
+      ${fosber ? `<label>N. BES (facoltativo)<input type="text" data-f="bes" value="${esc(o.bes)}" ${o.auto && o.auto.bes ? 'disabled' : ''} placeholder="es. BES 26 38355" autocomplete="off"></label>
       <label>Warranty</label>
       <div class="row">${seg('garanzia', 'si', 'Yes', o.garanzia)}${seg('garanzia', 'no', 'No', o.garanzia)}</div>
       <label>Safety inspection</label>
@@ -193,7 +193,7 @@ const ORE = (() => {
     if (ui.view !== 'ore') return;
     if (el.dataset.f) {
       const k = el.dataset.f, v = el.value;
-      upd((o, t) => { if (k === '__name') t.name = v; else o[k] = v; });
+      upd((o, t) => { if (k === '__name' || k === 'cliente') return; if ((k === 'contatto' || k === 'bes') && o.auto && o.auto[k]) return; o[k] = v; });      // nomi e dati presi dalla cartella: non modificabili dal tecnico
     } else if (el.dataset.k === 'x') {
       const d = el.dataset.d, v = el.value;
       upd(o => { const g = o.giorni.find(x => x.d === d); if (g) g.x = v; });
