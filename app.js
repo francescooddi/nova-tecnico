@@ -397,10 +397,13 @@ const ttSelect = (uid, sel) => `<label>Tipo di trasferta<select data-tt="${esc(u
 // ---------- archivio trasferte ----------
 // archiviata = chiusa dal tecnico oppure già terminata (data di fine passata)
 const isArch = (x, bySid, oggi) => { const l = bySid[x.uid]; return x.fine < oggi || !!(l && l.status === 'closed'); };
+// trasferte chiuse che il titolare ha poi tolto dalle assegnazioni: restano sul telefono finché non le elimini
+const tolteChiuse = loc => (AUTH.stamp() && !AUTH.err()) ? loc.filter(t => t.sid && t.status === 'closed' && !AUTH.trips().some(x => x.uid === t.sid)) : [];
 async function archivioElenco() {
   const oggi = isoD(new Date()), loc = await tAll(), bySid = {}; loc.forEach(t => { if (t.sid) bySid[t.sid] = t; });
   const q = (ui.aq || '').trim().toLowerCase();
   const voci = AUTH.trips().filter(x => isArch(x, bySid, oggi)).map(x => ({ a: true, uid: x.uid, nome: x.nome, luogo: x.luogo || '', inizio: x.inizio, fine: x.fine, cart: x.cartella_tecnico || '', l: bySid[x.uid] }))
+    .concat(tolteChiuse(loc).map(t => ({ a: false, id: t.id, nome: t.name, luogo: t.luogo || '', inizio: t.inizio || isoD(new Date(t.created)), fine: t.fine || t.inizio || isoD(new Date(t.created)), cart: '', l: t, tolta: true })))
     .concat(loc.filter(t => !t.sid && t.status === 'closed').map(t => { const d = t.inizio || isoD(new Date(t.created)); return { a: false, id: t.id, nome: t.name, luogo: t.luogo || '', inizio: d, fine: d, cart: '', l: t }; }))
     .filter(v => !q || (v.nome + ' ' + v.luogo + ' ' + v.cart).toLowerCase().includes(q))
     .sort((a, b) => a.fine < b.fine ? 1 : a.fine > b.fine ? -1 : 0);
@@ -412,7 +415,7 @@ async function archivioElenco() {
     if (l && l.ore && l.ore.firma) tag.push('✍️ firmato');
     if (l && l.rep) tag.push(l.rep.sv ? '☁️ rapporto sul server' : '⏳ rapporto in coda');
     if (l && l.collages && l.collages.length) tag.push('🖼 ' + l.collages.length + ' collage');
-    out += `<a class="fld" data-act="${v.a ? 'tview' : 'detail'}" ${v.a ? `data-uid="${esc(v.uid)}"` : `data-id="${esc(v.id)}"`}>📅 <b>${esc(v.nome)}</b>${l && l.status === 'closed' ? ' <small>· chiusa</small>' : ''}<br><small>${periodo(v.inizio, v.fine)}${v.luogo ? ' · ' + esc(v.luogo) : ''}${tag.length ? ' · ' + tag.join(' · ') : ''}</small></a>`;
+    out += `<a class="fld" data-act="${v.a ? 'tview' : 'detail'}" ${v.a ? `data-uid="${esc(v.uid)}"` : `data-id="${esc(v.id)}"`}>📅 <b>${esc(v.nome)}</b>${l && l.status === 'closed' ? ' <small>· chiusa</small>' : ''}${v.tolta ? ' <small style="color:#f59e0b">· non più assegnata</small>' : ''}<br><small>${periodo(v.inizio, v.fine)}${v.luogo ? ' · ' + esc(v.luogo) : ''}${tag.length ? ' · ' + tag.join(' · ') : ''}</small></a>`;
   }
   return `<div class="box">${out}</div>`;
 }
@@ -435,13 +438,13 @@ async function viewHome() {
   };
   const prox = tr.filter(x => !isArch(x, bySid, oggi)), pass = tr.filter(x => isArch(x, bySid, oggi));
   const ts = AUTH.stamp(), err = AUTH.err();
-  const nArch = pass.length + loc.filter(t => !t.sid && t.status === 'closed').length;
+  const nArch = pass.length + loc.filter(t => !t.sid && t.status === 'closed').length + tolteChiuse(loc).length;
   const list = `<div class="box"><small>Trasferte assegnate a te</small>${prox.length ? prox.map(card).join('') : '<br><small>Nessuna trasferta in programma.</small>'}
     ${nArch ? `<button class="sec small" data-act="archivio">🗂 Archivio trasferte (${nArch})</button>` : ''}
     <small>${ts ? 'Aggiornato ' + new Date(ts).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Mai aggiornato'}${err ? ' · ⚠️ ' + esc(err) : ''}</small>
     <button class="sec small" data-act="trefresh">🔄 Aggiorna</button></div>`;
   const chiuse = loc.filter(t => t.status === 'closed' && !t.sid).sort((a, b) => b.created - a.created);
-  const tolte = AUTH.stamp() && !AUTH.err() ? loc.filter(t => t.sid && !tr.some(x => x.uid === t.sid)).sort((a, b) => b.created - a.created) : [];   // il titolare le ha tolte o riassegnate
+  const tolte = AUTH.stamp() && !AUTH.err() ? loc.filter(t => t.sid && t.status !== 'closed' && !tr.some(x => x.uid === t.sid)).sort((a, b) => b.created - a.created) : [];   // il titolare le ha tolte o riassegnate
   const boxTolte = tolte.length ? `<div class="box"><small>⚠️ Non più assegnate a te</small><br><small>Il titolare ha tolto o riassegnato queste trasferte: i dati restano nel telefono ma non vengono più inviati.</small>
     ${tolte.map(t => `<a class="fld" data-act="detail" data-id="${esc(t.id)}">📅 <b>${esc(t.name)}</b>${t.status === 'open' ? ' <small>· aperta</small>' : ''}<br><small>${periodo(t.inizio, t.fine)}</small></a>`).join('')}</div>` : '';
   const bio = await AUTH.bioOk();
@@ -490,7 +493,8 @@ async function viewTv() {
     <select data-rt="${esc(x.uid)}">${Object.keys(RT).map(k => `<option value="${k}"${k === rt ? ' selected' : ''}>${RT[k]}</option>`).join('')}</select></label>
     <small>Nessuno = niente rapporto ore per questo lavoro · Fosber / Nova = modello PDF salvato nella cartella della trasferta.</small></div>
   <button data-act="tstart" data-uid="${esc(x.uid)}">${btn}</button>
-  <button class="sec" data-act="back" style="margin-top:14px">← Indietro</button>`;
+  <button class="sec" data-act="back" style="margin-top:14px">← Indietro</button>
+  ${l && l.status === 'closed' ? `<button class="red" data-act="del" data-id="${l.id}">🗑 Elimina dall'app (collage, ore e rapporto di questo telefono)</button>` : ''}`;
 }
 
 const cropBtn = on => `<button class="sec small" data-act="togglecrop">✂️ Ritaglio automatico: ${on ? 'SÌ' : 'NO'}</button>`;
@@ -640,7 +644,7 @@ const actions = {
     for (const c of t.collages) await bDel(c.key);
     if (t.rep) await bDel(t.rep.key);
     if (t.ore && t.ore.firma) await bDel(t.ore.firma);
-    await tDel(t.id); ui.view = 'home';
+    await tDel(t.id); ui.view = ui.from === 'arch' ? 'arch' : 'home'; if (ui.view === 'home') ui.from = '';
   },
   install() { if (installEvt) { installEvt.prompt(); installEvt = null; } return false; },
   // OneDrive
