@@ -13,7 +13,9 @@ const NOTI = (() => {
   const b64 = t => { t = t.replace(/-/g, '+').replace(/_/g, '/'); const r = atob(t + '='.repeat((4 - t.length % 4) % 4)); return Uint8Array.from(r, c => c.charCodeAt(0)); };
 
   // la schermata di attivazione è obbligatoria: serve accesso eseguito + permesso concesso + iscrizione registrata sul server
-  const richiesta = () => AUTH.loggedIn() && !(supportate() && Notification.permission === 'granted' && iscritta);
+  const ricordata = () => g('tec_noti_ok') === '1';
+  const sess = () => { try { return sessionStorage.getItem('tec_noti_sess') === '1'; } catch { return false; } };
+  const richiesta = () => AUTH.loggedIn() && !(supportate() && Notification.permission === 'granted' && (ricordata() || (sess() && iscritta)));
 
   async function iscrivi() {
     if (provando || !AUTH.loggedIn() || !supportate() || Notification.permission !== 'granted') return;
@@ -32,6 +34,9 @@ const NOTI = (() => {
   }
 
   async function attiva() {
+    const c = document.getElementById('nric');
+    if (c) { if (c.checked) s('tec_noti_ok', '1'); else { try { localStorage.removeItem('tec_noti_ok'); } catch {} } }
+    try { sessionStorage.setItem('tec_noti_sess', '1'); } catch {}
     try { if (Notification.permission === 'default') await Notification.requestPermission(); } catch {}
     await iscrivi(); render(); urgente();
   }
@@ -41,7 +46,7 @@ const NOTI = (() => {
     if (ios && !installata()) corpo = `<p>Su iPhone le notifiche funzionano solo se l'app è installata.</p><ol><li>Tocca <b>Condividi</b> (quadrato con la freccia) in Safari</li><li>Scegli <b>Aggiungi alla schermata Home</b></li><li>Apri Nova Tecnici dall'icona appena creata</li></ol>`;
     else if (!supportate()) corpo = `<p>Questo browser non supporta le notifiche. Apri l'app con Chrome (Android) o Safari installata (iPhone).</p>`;
     else if (Notification.permission === 'denied') corpo = `<p>Le notifiche sono bloccate sul telefono. Riattivale da <b>Impostazioni → App/Browser → Nova Tecnici → Notifiche</b>, poi torna qui.</p><button data-act="nriprova">Ho riattivato, riprova</button>`;
-    else corpo = `<p>Ti avviseremo quando ti viene assegnata una trasferta e quando bisogna compilare le ore del mese. Non si possono disattivare.</p><button data-act="nattiva">🔔 Attiva le notifiche</button>${ultimoErr ? `<div class="msg"><small>${esc(ultimoErr)}</small></div>` : ''}`;
+    else corpo = `<p>Ti avviseremo quando ti viene assegnata una trasferta e quando bisogna compilare le ore del mese. Non si possono disattivare.</p><label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="nric" checked style="width:auto"> <span>Ricorda la mia scelta</span></label><small>Se non la spunti, questa schermata tornerà a ogni apertura dell'app.</small><button data-act="nattiva">🔔 Attiva le notifiche</button>${ultimoErr ? `<div class="msg"><small>${esc(ultimoErr)}</small></div>` : ''}`;
     return `<div class="box"><h1>🔔 Notifiche obbligatorie</h1>${corpo}</div>`;
   }
 
