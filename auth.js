@@ -28,7 +28,7 @@ const AUTH = (() => {
     const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 15000);
     let r;
     try { r = await fetch(url + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: u, pin }), signal: ctl.signal }); }
-    catch (e) { throw new Error('Server non raggiungibile (Tailscale attivo?)'); }
+    catch (e) { throw new Error('Server non raggiungibile: controlla la connessione'); }
     finally { clearTimeout(to); }
     let j = {}; try { j = await r.json(); } catch {}
     if (!r.ok) throw new Error(j.error || 'Errore ' + r.status);
