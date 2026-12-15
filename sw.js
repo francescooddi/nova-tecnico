@@ -1,5 +1,5 @@
-const V = 'nova-tecnico-v24';
-const FILES = ['./', './index.html', './offline.js', './app.js', './ore.js', './mensile.js', './auth.js', './nserver.js', './notifiche.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const V = 'nova-tecnico-v25';
+const FILES = ['./', './index.html', './offline.js', './app.js', './ore.js', './mensile.js', './documenti.js', './auth.js', './nserver.js', './notifiche.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   // ogni file è salvato da solo: se uno non si scarica, gli altri restano comunque
   e.waitUntil(caches.open(V).then(c => Promise.all(FILES.map(f => c.add(new Request(f, { cache: 'reload' })).catch(() => {})))).then(() => self.skipWaiting()));

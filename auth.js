@@ -36,12 +36,23 @@ const AUTH = (() => {
     return j.user;
   }
 
+  // comunica il fuso orario del telefono (solo il nome, es. «Europe/Dublin»): serve al titolare per sapere che ora è dove sei
+  async function tzInvia() {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone, ult = +g('tec_tz_ts') || 0;
+      if (!tz || (g('tec_tz') === tz && Date.now() - ult < 6 * 3600 * 1000)) return;
+      await SRV.call('/api/tz', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tz }), timeout: 6000 });
+      s('tec_tz', tz); s('tec_tz_ts', String(Date.now()));
+    } catch (e) { /* riprova al prossimo aggiornamento */ }
+  }
+
   async function refresh() {
     if (!loggedIn() || !navigator.onLine || loadingTrips) return;
     loadingTrips = true;
     try {
       const j = await (await SRV.call('/api/trasferte', { timeout: 10000 })).json();
       s('tec_trips', JSON.stringify(j.trasferte)); s('tec_trips_ts', String(Date.now())); tripsErr = '';
+      tzInvia();
     } catch (e) { tripsErr = e.message; }
     loadingTrips = false;
   }

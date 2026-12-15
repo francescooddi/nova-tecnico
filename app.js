@@ -375,6 +375,7 @@ async function render() {
   else if (ui.view === 'detail') h = await viewDetail();
   else if (ui.view === 'od') h = await viewOd();
   else if (ui.view === 'srv') h = await SRV.view();
+  else if (ui.view === 'doc') h = await DOC.view();
   else if (ui.view === 'ore') h = await ORE.view();
   else h = await viewHome();
   $('#app').innerHTML = hero + msg + h;
@@ -434,7 +435,7 @@ async function viewHome() {
   const tr = AUTH.trips();
   const card = x => {
     const l = bySid[x.uid], st = l ? (l.status === 'open' ? ' <small style="color:var(--verde)">● in corso</small>' : ' <small>· chiusa</small>') : '';
-    return `<a class="fld" data-act="tview" data-uid="${esc(x.uid)}">📅 <b>${esc(x.nome)}</b>${st}${x.cartella_tecnico ? '' : ' <small style="color:#f59e0b">⚠️ cartella non associata</small>'}<br><small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}</small></a>`;
+    return `<a class="fld" data-act="tview" data-uid="${esc(x.uid)}">📅 <b>${esc(x.nome)}</b>${st}${x.cartella_tecnico ? '' : ' <small style="color:#f59e0b">⚠️ cartella non associata</small>'}<br><small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}${(x.altri || []).length ? ' · ' + x.altri.map(esc).join(', ') : ''}</small></a>`;
   };
   const prox = tr.filter(x => !isArch(x, bySid, oggi)), pass = tr.filter(x => isArch(x, bySid, oggi));
   const ts = AUTH.stamp(), err = AUTH.err();
@@ -453,6 +454,7 @@ async function viewHome() {
   ${boxTolte}
   <h1>Ore del mese</h1>
   <button data-act="mese">🗓 Rapporto ore mensile</button>
+  <button class="sec" data-act="docopen">🪪 I miei documenti</button>
   <button class="sec" data-act="srvopen">💻 Server: ${esc(await SRV.label())}</button>
   ${bio ? `<button class="sec" data-act="bio">🔐 Sblocco impronta/viso: ${AUTH.bioOn() ? 'attivo' : 'non attivo'}</button>` : ''}
   <button class="sec" data-act="logout">🚪 Esci (${esc(u.username)})</button>
@@ -482,7 +484,7 @@ async function viewTv() {
   const l = (await tAll()).find(t => t.sid === x.uid);
   const rt = l ? (l.rtype || 'fosber') : rtGet(x.uid);
   const tt = l ? (l.ttype || '') : ttGet(x.uid);
-  const altri = (x.tecnici || []).filter(n => n !== AUTH.user().username);
+  const altri = (x.altri && x.altri.length) ? x.altri : (x.tecnici || []).filter(n => n !== AUTH.user().username);
   const btn = l ? (l.status === 'open' ? '▶ Riprendi la trasferta' : '📁 Apri la trasferta chiusa') : '▶ Avvia trasferta';
   return `<h1>${esc(x.nome)}</h1>
   <small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}${altri.length ? '<br>Con: ' + altri.map(esc).join(', ') : ''}</small>
@@ -579,6 +581,7 @@ async function viewOd() {
 const actions = {
   ...ORE.actions,
   ...SRV.actions,
+  ...DOC.actions,
   ...AUTH.actions,
   ...MESE.actions,
   ...NOTI.actions,

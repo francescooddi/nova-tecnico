@@ -177,7 +177,8 @@ const ORE = (() => {
     <div class="box">
       <small>Firma del tecnico</small>
       ${fs ? `<div class="sigprev"><img src="${thumb(fs)}" alt="Firma"></div><small>Firma salvata: viene usata in automatico.</small>` : ft ? `<div class="sigprev"><img src="${thumb(ft)}" alt="Firma"></div>` : '<small>Non ancora firmato.</small>'}
-      ${fs ? '' : `<button data-act="oretfirma">✍️ ${ft ? 'Rifai la firma del tecnico' : 'Firma del tecnico'}</button>`}
+      ${fs ? '' : `<button data-act="oretfirma">✍️ ${ft ? 'Rifai la firma del tecnico' : 'Firma del tecnico'}</button>
+      <button class="sec" data-act="oretfile">🖼 Carica la firma da un'immagine</button>`}
       ${!fs && ft ? '<button class="sec" data-act="oresalvafirma">💾 Salva come mia firma permanente</button>' : ''}
     </div>
     <div class="box">
@@ -479,6 +480,7 @@ const ORE = (() => {
       await bPut(key, png);
       await upd(o => { o.firmaTec = key; });
     },
+    oretfile() { document.getElementById('sigfile').click(); return false; },
     async oresalvafirma() {
       const t = await tGet(ui.oid), b = t.ore && t.ore.firmaTec ? await bGet(t.ore.firmaTec) : null;
       if (!b) return;
@@ -498,5 +500,40 @@ const ORE = (() => {
     }
   };
 
+  // firma da immagine: sfondo bianco reso trasparente, ritagliata sul tratto, PNG
+  async function firmaDaFile(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('immagine non leggibile')); i.src = url; });
+      const k = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h), p = d.data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4, lum = (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11);
+        if (p[i + 3] < 20 || lum > 215) { p[i + 3] = 0; continue; }
+        if (lum > 150) p[i + 3] = Math.round(255 * (215 - lum) / 65);
+        if (p[i + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+      if (x1 < 0) throw new Error('non trovo la firma nell\u2019immagine: usa una foto con firma scura su sfondo chiaro');
+      g.putImageData(d, 0, 0);
+      const m = 6, cw = x1 - x0 + 1 + 2 * m, ch = y1 - y0 + 1 + 2 * m, c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch;
+      c2.getContext('2d').drawImage(cv, x0 - m, y0 - m, cw, ch, 0, 0, cw, ch);
+      return await new Promise((ok, ko) => c2.toBlob(b => b ? ok(b) : ko(new Error('conversione non riuscita')), 'image/png'));
+    } finally { URL.revokeObjectURL(url); }
+  }
+  document.addEventListener('change', async e => {
+    if (e.target.id !== 'sigfile') return;
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      busy(true); const png = await firmaDaFile(f); busy(false);
+      if (confirm('Vuoi salvare questa firma nel tuo profilo?\n\nOK = salvata e usata in automatico su tutti i rapporti (poi non la puoi più cambiare da qui).\nAnnulla = la uso solo per questo rapporto.')) {
+        await firmaSalva(png); ui.msg = 'Firma salvata nel tuo profilo: da ora viene usata in automatico.';
+      } else {
+        const key = `${ui.oid}/firmaT`; await bPut(key, png); await upd(o => { o.firmaTec = key; }); ui.msg = 'Firma caricata solo per questo rapporto.';
+      }
+    } catch (x) { busy(false); ui.msg = 'Errore: ' + (x.message || x); }
+    render();
+  });
   return { view, actions, ensure, minutiGiorno: minuti, mostraPdf, chiediFirma, firmaSalvata, firmaSalva, firmaInvia };
 })();
