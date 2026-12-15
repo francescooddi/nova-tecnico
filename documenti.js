@@ -14,7 +14,7 @@ const DOC = (() => {
 
   // ---------- richieste del titolare ----------
   const evase = () => { const e = rj('tec_ric_ev') || {}, lim = Date.now() - 15 * 60000; for (const k of Object.keys(e)) if (e[k] < lim) delete e[k]; return e; };
-  const ric = () => { const e = evase(); return (rj('tec_ric') || []).filter(r => !e[r.id]); };      // le richieste appena soddisfatte spariscono subito, senza aspettare il server
+  const ric = () => { const e = evase(); const me = (AUTH.user() || {}).username; return (rj('tec_ric') || []).filter(r => r.stato === 'aperta' && r.u === me && !e[r.id]); };      // un tecnico che è anche admin riceve dal server TUTTE le richieste: qui contano solo le sue ancora aperte      // le richieste appena soddisfatte spariscono subito, senza aspettare il server
   async function aggRic() {
     if (!navigator.onLine || !SRV.on()) return;
     try {
@@ -38,7 +38,13 @@ const DOC = (() => {
     carico = false;
   }
   const fData = s => s ? new Date(s * 1000).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
-  const baseDi = n => norm(String(n).replace(/\.[^.]+$/, ''));
+  // il nome del file porta nome e cognome del tecnico (passaporto_Francesco_Oddi.pdf) per non confondere i documenti di più persone
+  const nomeFile = () => String((AUTH.user() || {}).name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const baseDi = n => {
+    const b = norm(String(n).replace(/\.[^.]+$/, '')), p = String((AUTH.user() || {}).name || '').trim().split(/\s+/);
+    for (const c of [norm(p.join(' ')), norm(p.slice(1).join(' '))]) if (c && b.endsWith('_' + c)) return b.slice(0, -(c.length + 1));     // riconosce anche i vecchi nomi col solo cognome
+    return b;
+  };
 
   // ---------- immagini → JPG ridotto, e PDF a più pagine ----------
   async function riduci(file) {
@@ -80,7 +86,7 @@ const DOC = (() => {
     return { label, base, lati, daRichiesta: !!r };
   }
   async function invia(base, blob, ext) {
-    await SRV.put(dirDoc(), base + '.' + ext, blob);
+    await SRV.put(dirDoc(), base + '_' + nomeFile() + '.' + ext, blob);
     const e = evase(); for (const r of ric()) if (r.base === base && (r.lati !== 'fb' || ext === 'pdf')) e[r.id] = Date.now();
     localStorage.setItem('tec_ric_ev', JSON.stringify(e));
     elenco = null; await leggi(); await aggRic();
@@ -142,15 +148,15 @@ const DOC = (() => {
   // ---------- schermata «I miei documenti» ----------
   async function view() {
     if (elenco === null) leggi().then(() => { if (ui.view === 'doc') render(); });
-    const R = ric(), nomiOk = k => [k + '.jpg', k + '.pdf'];
-    const ha = n => (elenco || []).find(x => nomiOk(n).includes(x.name.toLowerCase()));
+    const R = ric(), eDoc = x => /\.(jpe?g|pdf)$/i.test(x.name);
+    const ha = n => (elenco || []).find(x => eDoc(x) && baseDi(x.name) === n);
     const rich = k => R.find(r => r.base === k);
     const bott = (k, lati) => `<div class="row"><button class="sec" data-act="docfoto" data-k="${k}" data-s="cam">📷 Fotocamera</button><button class="sec" data-act="docfoto" data-k="${k}" data-s="gal">🖼 Galleria</button></div>`;
     const riga = ([k, t, ic, l0]) => { const d = ha(k), r = rich(k), lati = r ? r.lati : (pag[k] || l0);
       return `<div class="box"><b>${ic} ${t}</b>${r ? ' <small style="color:#ef4444">· richiesto dal titolare</small>' : ''}<br><small>${d ? '✅ caricato il ' + fData(d.mtime) : (elenco === null ? '…' : 'non ancora caricato')} · ${lati === 'fb' ? 'fronte e retro' : 'una pagina'}</small>
       ${bott(k, lati)}
       ${!r ? `<button class="sec small" data-act="docpag" data-k="${k}">${lati === 'fb' ? 'Cambia: solo una pagina' : 'Cambia: fronte e retro'}</button>` : ''}</div>`; };
-    const altri = (elenco || []).filter(x => !TIPI.some(([k]) => nomiOk(k).includes(x.name.toLowerCase())));
+    const altri = (elenco || []).filter(x => !TIPI.some(([k]) => baseDi(x.name) === k));
     const rAltri = R.filter(r => !TIPI.some(([k]) => k === r.base));
     const prossimo = pend ? `<div class="box" style="border:2px solid var(--verde)"><b>✅ Fronte acquisito: ${esc(pend.label)}</b><br><small>Ora scatta il retro: i due lati vengono uniti in un solo PDF.</small>
       <div class="row"><button data-act="docretro" data-s="cam">📷 Fotocamera</button><button class="sec" data-act="docretro" data-s="gal">🖼 Galleria</button></div><button class="sec small" data-act="docannulla">Annulla</button></div>` : '';
@@ -160,7 +166,7 @@ const DOC = (() => {
     <div class="box"><b>📄 Altro documento</b>
       <input type="text" id="docnome" placeholder="Che documento è? (es. patente, visto)" value="${esc(nomeAltro)}" maxlength="40" autocomplete="off">
       ${rAltri.length ? '<small style="color:#ef4444">Richiesti: ' + rAltri.map(r => esc(r.label)).join(', ') + '</small><br>' : ''}
-      ${altri.length ? '<small>Già caricati: ' + altri.map(x => esc(x.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ')) + ' (' + fData(x.mtime) + ')').join(', ') + '</small>' : ''}
+      ${altri.length ? '<small>Già caricati: ' + altri.map(x => esc(baseDi(x.name).replace(/_/g, ' ')) + ' (' + fData(x.mtime) + ')').join(', ') + '</small>' : ''}
       <small>${(pag[norm(nomeAltro)] || 'fb') === 'fb' ? 'fronte e retro' : 'una pagina'}</small>
       ${bott('altro')}
       <button class="sec small" data-act="docpag" data-k="altro">${(pag[norm(nomeAltro)] || 'fb') === 'fb' ? 'Cambia: solo una pagina' : 'Cambia: fronte e retro'}</button></div>
