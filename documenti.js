@@ -1,9 +1,33 @@
-/* Nova Tecnici — documenti personali (passaporto, carta d'identità, altro): foto dal telefono → cartella del tecnico su OneDrive.
-   Li può aprire solo il titolare o un amministratore. Un nuovo caricamento sostituisce il vecchio. */
+/* Nova Tecnici — documenti personali (passaporto, carta d'identità, altro) e documentazione tecnica delle trasferte.
+   • I documenti personali: foto dal telefono → cartella del tecnico su OneDrive (solo titolare/admin li possono aprire).
+     Una pagina = JPG; fronte e retro = un solo PDF a due pagine. Un nuovo caricamento sostituisce il vecchio.
+   • Richieste del titolare: avviso fisso in home finché il documento non viene caricato.
+   • Documentazione tecnica della trasferta: cartella «Documentazione» scelta dal titolare, qui solo consultabile e scaricabile. */
 const DOC = (() => {
-  const TIPI = [['passaporto', 'Passaporto', '🛂'], ['carta_identita', 'Carta d’identità', '🪪']];
+  const TIPI = [['passaporto', 'Passaporto', '🛂', '1'], ['carta_identita', 'Carta d’identità', '🪪', 'fb']];
+  const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const dirDoc = () => 'Tecnici/' + (AUTH.user().folder || clean(AUTH.user().name)) + '/Documenti';
-  let elenco = null, errore = '', carico = false, tipoCorrente = '', nomeAltro = '';
+  let elenco = null, errore = '', carico = false, tipoCorrente = '', nomeAltro = '', pend = null, forzaLati = '';
+  const tdocs = {};
+  const rj = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+
+  // ---------- richieste del titolare ----------
+  const ric = () => rj('tec_ric') || [];
+  async function aggRic() {
+    if (!navigator.onLine || !SRV.on()) return;
+    try {
+      const j = await (await SRV.call('/api/richieste', { timeout: 8000 })).json();
+      const prima = JSON.stringify(ric()); localStorage.setItem('tec_ric', JSON.stringify(j.richieste || []));
+      if (prima !== JSON.stringify(j.richieste || []) && (ui.view === 'home' || ui.view === 'doc')) render();
+    } catch { /* resta l'ultimo elenco noto */ }
+  }
+  function banner() {
+    const R = ric(); if (!R.length) return '';
+    return R.map(r => `<div class="msg" style="border:2px solid #ef4444"><b>🪪 Il titolare ti ha chiesto un documento</b><br>${esc(r.label)}${r.lati === 'fb' ? ' · fronte e retro' : ''}${r.nota ? '<br><small>' + esc(r.nota) + '</small>' : ''}
+      <button data-act="docric" data-b="${esc(r.base)}" data-l="${esc(r.label)}">📷 Carica ora</button></div>`).join('');
+  }
+
+  // ---------- elenco caricati ----------
   async function leggi() {
     if (carico || !navigator.onLine || !SRV.on()) return;
     carico = true;
@@ -12,8 +36,9 @@ const DOC = (() => {
     carico = false;
   }
   const fData = s => s ? new Date(s * 1000).toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
-  const nomeFile = (base) => clean(base).replace(/ /g, '_').toLowerCase().slice(0, 40);
-  // foto → JPG ridotto ma leggibile (max 2000 px sul lato lungo)
+  const baseDi = n => norm(String(n).replace(/\.[^.]+$/, ''));
+
+  // ---------- immagini → JPG ridotto, e PDF a più pagine ----------
   async function riduci(file) {
     const url = URL.createObjectURL(file);
     try {
@@ -21,48 +46,143 @@ const DOC = (() => {
       const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
       const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
       const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
-      return await new Promise((ok, ko) => cv.toBlob(b => b ? ok(b) : ko(new Error('conversione non riuscita')), 'image/jpeg', 0.85));
+      const blob = await new Promise((ok, ko) => cv.toBlob(b => b ? ok(b) : ko(new Error('conversione non riuscita')), 'image/jpeg', 0.85));
+      return { blob, w, h };
     } finally { URL.revokeObjectURL(url); }
   }
+  async function pdfDa(pagine) {                                   // una pagina per immagine JPEG, larghezza A4
+    const enc = new TextEncoder(), parti = [], off = []; let len = 0;
+    const push = b => { if (typeof b === 'string') b = enc.encode(b); parti.push(b); len += b.length; };
+    const segna = i => { off[i] = len; };
+    push('%PDF-1.4\n');
+    segna(1); push('1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n');
+    segna(2); push(`2 0 obj<</Type/Pages/Kids[${pagine.map((_, i) => (3 + i * 3) + ' 0 R').join(' ')}]/Count ${pagine.length}>>endobj\n`);
+    for (let i = 0; i < pagine.length; i++) {
+      const im = pagine[i], p = 3 + i * 3, c = p + 1, x = p + 2, W = 595, H = Math.round(595 * im.h / im.w), jpg = new Uint8Array(await im.blob.arrayBuffer());
+      segna(p); push(`${p} 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</Im0 ${x} 0 R>>>>/Contents ${c} 0 R>>endobj\n`);
+      const cs = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`; segna(c); push(`${c} 0 obj<</Length ${cs.length}>>stream\n${cs}\nendstream endobj\n`);
+      segna(x); push(`${x} 0 obj<</Type/XObject/Subtype/Image/Width ${im.w}/Height ${im.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>stream\n`); push(jpg); push('\nendstream endobj\n');
+    }
+    const tot = 2 + pagine.length * 3, xr = len; let t = `xref\n0 ${tot + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= tot; i++) t += String(off[i]).padStart(10, '0') + ' 00000 n \n';
+    push(t + `trailer<</Size ${tot + 1}/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`);
+    return new Blob(parti, { type: 'application/pdf' });
+  }
+
+  // ---------- caricamento ----------
+  function datiDoc() {                                              // quale documento, come si chiama il file, quante pagine
+    const k = tipoCorrente, t = TIPI.find(x => x[0] === k);
+    const label = t ? t[1] : nomeAltro.trim(), base = t ? k : norm(nomeAltro);
+    const r = ric().find(x => x.base === base);
+    const lati = r ? r.lati : (forzaLati || (t ? t[3] : 'fb'));
+    return { label, base, lati, daRichiesta: !!r };
+  }
+  async function invia(base, blob, ext) {
+    await SRV.put(dirDoc(), base + '.' + ext, blob);
+    elenco = null; await leggi(); await aggRic();
+  }
   async function carica(file) {
-    const base = tipoCorrente === 'altro' ? nomeFile(nomeAltro) : tipoCorrente;
-    if (!base) { ui.msg = 'Scrivi prima che documento è.'; return; }
-    if (!navigator.onLine || !SRV.on()) { ui.msg = 'Per caricare un documento serve la rete: riprova quando sei collegato.'; return; }
+    if (!navigator.onLine || !SRV.on()) { ui.msg = 'Per caricare un documento serve la rete: riprova quando sei collegato.'; render(); return; }
     busy(true);
     try {
-      const b = await riduci(file);
-      await SRV.put(dirDoc(), base + '.jpg', b);
-      ui.msg = 'Documento caricato: ' + base.replace(/_/g, ' ') + '.'; elenco = null; await leggi();
+      const pag = await riduci(file);
+      if (pend) {                                                    // secondo scatto: unisco fronte e retro in un PDF
+        const d = pend; pend = null;
+        await invia(d.base, await pdfDa([d.fronte, pag]), 'pdf');
+        ui.msg = 'Documento caricato (fronte e retro): ' + d.label + '.';
+      } else {
+        const d = datiDoc();
+        if (!d.base) throw new Error('Scrivi prima che documento è.');
+        if (d.lati === 'fb') { pend = { ...d, fronte: pag }; ui.msg = 'Fronte acquisito. Ora scatta il retro.'; }
+        else { await invia(d.base, pag.blob, 'jpg'); ui.msg = 'Documento caricato: ' + d.label + '.'; }
+      }
     } catch (e) { ui.msg = 'Errore: ' + (e.message || e); }
     busy(false); render();
   }
+
+  // ---------- documentazione tecnica della trasferta ----------
+  async function leggiTrasf(uid) {
+    if (!navigator.onLine || !SRV.on()) return;
+    try {
+      const j = await (await SRV.call('/api/trasferte/docs?uid=' + encodeURIComponent(uid), { timeout: 12000 })).json();
+      tdocs[uid] = { items: j.items || [], esiste: j.esiste, ts: Date.now() };
+      localStorage.setItem('tec_td_' + uid, JSON.stringify({ items: j.items || [], esiste: j.esiste, ts: Date.now() }));
+    } catch (e) { tdocs[uid] = { err: e.message, items: (rj('tec_td_' + uid) || {}).items || [], ts: Date.now() }; }
+    if (ui.view === 'tv' && ui.uid === uid) render();
+  }
+  const dimen = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  function tripBox(uid) {
+    const d = tdocs[uid] || (rj('tec_td_' + uid) ? { ...rj('tec_td_' + uid), cache: true } : null);
+    if (!tdocs[uid] || Date.now() - tdocs[uid].ts > 60000) { tdocs[uid] = tdocs[uid] || { ts: 0, items: d ? d.items : [] }; if (Date.now() - tdocs[uid].ts > 60000) { tdocs[uid].ts = Date.now(); leggiTrasf(uid); } }
+    const x = tdocs[uid], items = (x && x.items) || [];
+    return `<div class="box"><b>📎 Documentazione tecnica</b>
+      ${items.length ? items.map(i => `<div class="fld">📄 ${esc(i.name)}<br><small>${dimen(i.size)}${i.mtime ? ' · ' + fData(i.mtime) : ''}</small>
+        <button class="sec small" data-act="tdapri" data-p="${esc(i.path)}" data-n="${esc(i.name)}">Apri</button> <button class="sec small" data-act="tddown" data-p="${esc(i.path)}" data-n="${esc(i.name)}">⬇ Scarica</button></div>`).join('')
+        : `<small>${x && x.err ? '⚠️ ' + esc(x.err) : (d && d.cache ? 'Nessun documento (ultimo aggiornamento salvato).' : 'Il titolare non ha ancora caricato documentazione per questa trasferta.')}</small>`}
+      <small>Per aprirli o scaricarli serve la rete.</small></div>`;
+  }
+  async function scarica(p, n, apri) {
+    if (!navigator.onLine || !SRV.on()) { ui.msg = 'Per aprire il documento serve la rete.'; render(); return; }
+    const w = apri ? window.open('', '_blank') : null;
+    busy(true);
+    try {
+      const b = await (await SRV.call('/api/file?path=' + encodeURIComponent(p), { timeout: 120000 })).blob();
+      const url = URL.createObjectURL(b);
+      if (apri && w) w.location = url;
+      else { const a = document.createElement('a'); a.href = url; a.download = n; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (e) { if (w) w.close(); ui.msg = 'Errore: ' + (e.message || e); }
+    busy(false); render();
+  }
+
+  // ---------- schermata «I miei documenti» ----------
   async function view() {
     if (elenco === null) leggi().then(() => { if (ui.view === 'doc') render(); });
-    const ha = n => (elenco || []).find(x => x.name.toLowerCase() === n + '.jpg');
-    const riga = ([k, t, ic]) => { const d = ha(k); return `<div class="box"><b>${ic} ${t}</b><br><small>${d ? '✅ caricato il ' + fData(d.mtime) : (elenco === null ? '…' : 'non ancora caricato')}</small>
-      <button class="sec" data-act="docfoto" data-k="${k}">📷 ${d ? 'Sostituisci con una nuova foto' : 'Scatta una foto'}</button></div>`; };
-    const altri = (elenco || []).filter(x => !TIPI.some(([k]) => x.name.toLowerCase() === k + '.jpg'));
+    const R = ric(), nomiOk = k => [k + '.jpg', k + '.pdf'];
+    const ha = n => (elenco || []).find(x => nomiOk(n).includes(x.name.toLowerCase()));
+    const rich = k => R.find(r => r.base === k);
+    const riga = ([k, t, ic, l0]) => { const d = ha(k), r = rich(k), lati = r ? r.lati : l0;
+      return `<div class="box"><b>${ic} ${t}</b>${r ? ' <small style="color:#ef4444">· richiesto dal titolare</small>' : ''}<br><small>${d ? '✅ caricato il ' + fData(d.mtime) : (elenco === null ? '…' : 'non ancora caricato')}${lati === 'fb' ? ' · fronte e retro' : ''}</small>
+      <button class="sec" data-act="docfoto" data-k="${k}">📷 ${d ? 'Sostituisci' : 'Scatta'}${lati === 'fb' ? ' (fronte e retro)' : ''}</button>
+      ${!r && l0 === 'fb' ? `<button class="sec small" data-act="docfoto" data-k="${k}" data-l="1">solo una pagina</button>` : ''}
+      ${!r && l0 === '1' ? `<button class="sec small" data-act="docfoto" data-k="${k}" data-l="fb">fronte e retro</button>` : ''}</div>`; };
+    const altri = (elenco || []).filter(x => !TIPI.some(([k]) => nomiOk(k).includes(x.name.toLowerCase())));
+    const rAltri = R.filter(r => !TIPI.some(([k]) => k === r.base));
+    const prossimo = pend ? `<div class="box" style="border:2px solid var(--verde)"><b>✅ Fronte acquisito: ${esc(pend.label)}</b><br><small>Ora scatta il retro: i due lati vengono uniti in un solo PDF.</small>
+      <button data-act="docretro">📷 Scatta il retro</button><button class="sec small" data-act="docannulla">Annulla</button></div>` : '';
     return `<h1>🪪 I miei documenti</h1>
     <small>Foto dei tuoi documenti per l'azienda. Le possono vedere solo il titolare e gli amministratori. Se ne carichi una nuova, sostituisce la precedente.</small>
-    ${TIPI.map(riga).join('')}
+    ${prossimo}${TIPI.map(riga).join('')}
     <div class="box"><b>📄 Altro documento</b>
       <input type="text" id="docnome" placeholder="Che documento è? (es. patente, visto)" value="${esc(nomeAltro)}" maxlength="40" autocomplete="off">
-      ${altri.length ? '<small>Già caricati: ' + altri.map(x => esc(x.name.replace(/\.jpe?g$/i, '').replace(/_/g, ' ')) + ' (' + fData(x.mtime) + ')').join(', ') + '</small>' : ''}
-      <button class="sec" data-act="docfoto" data-k="altro">📷 Scatta una foto</button></div>
+      ${rAltri.length ? '<small style="color:#ef4444">Richiesti: ' + rAltri.map(r => esc(r.label)).join(', ') + '</small><br>' : ''}
+      ${altri.length ? '<small>Già caricati: ' + altri.map(x => esc(x.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ')) + ' (' + fData(x.mtime) + ')').join(', ') + '</small>' : ''}
+      <button class="sec" data-act="docfoto" data-k="altro">📷 Scatta (fronte e retro)</button>
+      <button class="sec small" data-act="docfoto" data-k="altro" data-l="1">solo una pagina</button></div>
     ${errore ? '<div class="msg">⚠️ ' + esc(errore) + '</div>' : ''}
     <small>Serve la rete per caricare. Per usare una foto già nella galleria, nella schermata della fotocamera scegli la galleria.</small>
     <button class="sec" data-act="docback" style="margin-top:14px">← Indietro</button>`;
   }
   const actions = {
     docopen() { elenco = null; ui.view = 'doc'; },
-    docback() { ui.view = 'home'; },
+    docback() { pend = null; ui.view = 'home'; },
     docfoto(el) {
-      tipoCorrente = el.dataset.k; const inp = document.getElementById('docnome'); if (inp) nomeAltro = inp.value;
-      if (tipoCorrente === 'altro' && !nomeFile(nomeAltro)) { ui.msg = 'Scrivi prima che documento è.'; return; }
-      document.getElementById('docin').click(); return false;
-    }
+      const inp = document.getElementById('docnome'); if (inp) nomeAltro = inp.value;
+      tipoCorrente = el.dataset.k; forzaLati = el.dataset.l || '';
+      if (tipoCorrente === 'altro' && !norm(nomeAltro)) { ui.msg = 'Scrivi prima che documento è.'; return; }
+      pend = null; document.getElementById('docin').click(); return false;
+    },
+    docretro() { document.getElementById('docin').click(); return false; },
+    docannulla() { pend = null; },
+    docric(el) {                                                    // dal riquadro rosso in home: si parte subito dalla fotocamera
+      const b = el.dataset.b, t = TIPI.find(x => x[0] === b);
+      tipoCorrente = t ? b : 'altro'; if (!t) nomeAltro = el.dataset.l; forzaLati = ''; pend = null; elenco = null; ui.view = 'doc';
+      render(); setTimeout(() => { try { document.getElementById('docin').click(); } catch {} }, 0); return false;
+    },
+    tdapri(el) { scarica(el.dataset.p, el.dataset.n, true); return false; },
+    tddown(el) { scarica(el.dataset.p, el.dataset.n, false); return false; }
   };
   document.addEventListener('input', e => { if (e.target.id === 'docnome') nomeAltro = e.target.value; });
   document.addEventListener('change', e => { if (e.target.id !== 'docin') return; const f = e.target.files[0]; e.target.value = ''; if (f) carica(f); });
-  return { view, actions };
+  return { view, actions, banner, aggRic, tripBox };
 })();

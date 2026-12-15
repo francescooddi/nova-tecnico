@@ -1,4 +1,4 @@
-const V = 'nova-tecnico-v25';
+const V = 'nova-tecnico-v26';
 const FILES = ['./', './index.html', './offline.js', './app.js', './ore.js', './mensile.js', './documenti.js', './auth.js', './nserver.js', './notifiche.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   // ogni file è salvato da solo: se uno non si scarica, gli altri restano comunque
@@ -40,7 +40,7 @@ self.addEventListener('push', e => {
   const urg = !!d.urgent;
   e.waitUntil(self.registration.showNotification(d.title || 'Nova Tecnici', {
     body: d.body || '', icon: './icon-192.png', badge: './icon-192.png', tag: d.tag || 'nova', renotify: true,
-    requireInteraction: urg || d.kind === 'trasferta', vibrate: urg ? [500, 200, 500, 200, 900, 200, 900] : [200, 100, 200],
+    requireInteraction: urg || d.kind === 'trasferta' || d.kind === 'richiesta', vibrate: urg ? [500, 200, 500, 200, 900, 200, 900] : [200, 100, 200],
     data: { kind: d.kind || '' }
   }));
 });

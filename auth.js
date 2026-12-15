@@ -52,7 +52,7 @@ const AUTH = (() => {
     try {
       const j = await (await SRV.call('/api/trasferte', { timeout: 10000 })).json();
       s('tec_trips', JSON.stringify(j.trasferte)); s('tec_trips_ts', String(Date.now())); tripsErr = '';
-      tzInvia();
+      tzInvia(); if (typeof DOC !== 'undefined') DOC.aggRic();
     } catch (e) { tripsErr = e.message; }
     loadingTrips = false;
   }

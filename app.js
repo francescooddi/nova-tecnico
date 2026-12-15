@@ -440,7 +440,7 @@ async function viewHome() {
   const prox = tr.filter(x => !isArch(x, bySid, oggi)), pass = tr.filter(x => isArch(x, bySid, oggi));
   const ts = AUTH.stamp(), err = AUTH.err();
   const nArch = pass.length + loc.filter(t => !t.sid && t.status === 'closed').length + tolteChiuse(loc).length;
-  const list = `<div class="box"><small>Trasferte assegnate a te</small>${prox.length ? prox.map(card).join('') : '<br><small>Nessuna trasferta in programma.</small>'}
+  const list = DOC.banner() + `<div class="box"><small>Trasferte assegnate a te</small>${prox.length ? prox.map(card).join('') : '<br><small>Nessuna trasferta in programma.</small>'}
     ${nArch ? `<button class="sec small" data-act="archivio">🗂 Archivio trasferte (${nArch})</button>` : ''}
     <small>${ts ? 'Aggiornato ' + new Date(ts).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Mai aggiornato'}${err ? ' · ⚠️ ' + esc(err) : ''}</small>
     <button class="sec small" data-act="trefresh">🔄 Aggiorna</button></div>`;
@@ -490,6 +490,7 @@ async function viewTv() {
   <small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}${altri.length ? '<br>Con: ' + altri.map(esc).join(', ') : ''}</small>
   ${x.cartella_tecnico ? '' : '<div class="msg">⚠️ Cartella non ancora associata dal titolare: puoi lavorare normalmente, foto, collage e rapporti restano nel telefono e partono da soli appena la cartella viene associata.</div>'}
   <div class="box">${calendario(x.inizio, x.fine)}</div>
+  ${DOC.tripBox(x.uid)}
   <div class="box">${ttSelect(x.uid, tt)}<small>Italia / EU / Extra EU: serve per il resoconto mensile delle ore.</small></div>
   <div class="box"><label>Rapporto ore del lavoro
     <select data-rt="${esc(x.uid)}">${Object.keys(RT).map(k => `<option value="${k}"${k === rt ? ' selected' : ''}>${RT[k]}</option>`).join('')}</select></label>
