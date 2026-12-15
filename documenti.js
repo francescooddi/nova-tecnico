@@ -110,26 +110,45 @@ const DOC = (() => {
     busy(false); render();
   }
 
-  // ---------- documentazione tecnica della trasferta ----------
-  async function leggiTrasf(uid) {
-    if (!navigator.onLine || !SRV.on()) return;
-    try {
-      const j = await (await SRV.call('/api/trasferte/docs?uid=' + encodeURIComponent(uid), { timeout: 12000 })).json();
-      tdocs[uid] = { items: j.items || [], esiste: j.esiste, ts: Date.now() };
-      localStorage.setItem('tec_td_' + uid, JSON.stringify({ items: j.items || [], esiste: j.esiste, ts: Date.now() }));
-    } catch (e) { tdocs[uid] = { err: e.message, items: (rj('tec_td_' + uid) || {}).items || [], ts: Date.now() }; }
-    if (ui.view === 'tv' && ui.uid === uid) render();
-  }
+  // ---------- documentazione tecnica della trasferta: si naviga la cartella (sottocartelle comprese), niente elenchi chilometrici ----------
+  const eDocTec = n => { const x = norm(n); return x === 'documentazione' || x === 'documentazione_tecnica'; };
+  const lst = {}, cur = {}, radice = {};                         // lst[percorso] = {items, ts, err} · cur[uid] = cartella mostrata · radice[uid] = cartella «Documentazione»
   const dimen = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-  function tripBox(uid) {
-    const d = tdocs[uid] || (rj('tec_td_' + uid) ? { ...rj('tec_td_' + uid), cache: true } : null);
-    if (!tdocs[uid] || Date.now() - tdocs[uid].ts > 60000) { tdocs[uid] = tdocs[uid] || { ts: 0, items: d ? d.items : [] }; if (Date.now() - tdocs[uid].ts > 60000) { tdocs[uid].ts = Date.now(); leggiTrasf(uid); } }
-    const x = tdocs[uid], items = (x && x.items) || [];
-    return `<div class="box"><b>📎 Documentazione tecnica</b>
-      ${items.length ? items.map(i => `<div class="fld">📄 ${esc(i.name)}<br><small>${(i.dir || '').includes('/') ? '📁 ' + esc(i.dir.split('/').slice(1).join(' / ')) + ' · ' : ''}${dimen(i.size)}${i.mtime ? ' · ' + fData(i.mtime) : ''}</small>
-        <button class="sec small" data-act="tdapri" data-p="${esc(i.path)}" data-n="${esc(i.name)}">Apri</button> <button class="sec small" data-act="tddown" data-p="${esc(i.path)}" data-n="${esc(i.name)}">⬇ Scarica</button></div>`).join('')
-        : `<small>${x && x.err ? '⚠️ ' + esc(x.err) : (d && d.cache ? 'Nessun documento (ultimo aggiornamento salvato).' : 'Il titolare non ha ancora caricato documentazione per questa trasferta.')}</small>`}
-      <small>Per aprirli o scaricarli serve la rete.</small></div>`;
+  async function leggiDir(p) {
+    if (!navigator.onLine || !SRV.on()) { lst[p] = { items: (rj('tec_ls_' + p) || {}).items || [], err: 'serve la rete', ts: Date.now() }; return; }
+    try {
+      const j = await (await SRV.call('/api/list?path=' + encodeURIComponent(p), { timeout: 12000 })).json();
+      lst[p] = { items: j.items || [], ts: Date.now() };
+      try { localStorage.setItem('tec_ls_' + p, JSON.stringify({ items: lst[p].items })); } catch {}
+    } catch (e) { lst[p] = { items: (rj('tec_ls_' + p) || {}).items || [], err: e.message, ts: Date.now() }; }
+    if (ui.view === 'tv') render();
+  }
+  function dirDati(p) {                                           // elenco di una cartella (lo scarica la prima volta, poi lo riaggiorna ogni minuto)
+    const x = lst[p];
+    if (!x || Date.now() - x.ts > 60000) { lst[p] = { items: x ? x.items : (rj('tec_ls_' + p) || {}).items || [], ts: Date.now(), nuovo: !x }; leggiDir(p); }
+    return lst[p];
+  }
+  function tripBox(uid, base) {
+    if (!base) return '';
+    let p = cur[uid];
+    const dr = dirDati(base);
+    const roots = (dr.items || []).filter(i => i.dir && eDocTec(i.name));
+    if (p === undefined && roots.length === 1) { p = cur[uid] = base + '/' + roots[0].name; radice[uid] = p; }
+    const titolo = '<b>📎 Documentazione tecnica</b>';
+    if (p === undefined) {                                       // nessuna cartella (o più d'una): scelta iniziale
+      if (!roots.length) return `<div class="box">${titolo}<br><small>${dr.err ? '⚠️ ' + esc(dr.err) : (dr.nuovo ? 'Carico…' : 'Il titolare non ha ancora creato la cartella «Documentazione» per questa trasferta.')}</small></div>`;
+      return `<div class="box">${titolo}${roots.map(r => `<a class="fld" data-act="tdnav" data-u="${esc(uid)}" data-p="${esc(base + '/' + r.name)}" data-r="1">📁 <b>${esc(r.name)}</b></a>`).join('')}</div>`;
+    }
+    const x = dirDati(p), items = x.items || [], rel = p.slice((radice[uid] || p).length).replace(/^\//, '');
+    const su = p === radice[uid] ? (roots.length > 1 ? '<button class="sec small" data-act="tdsu" data-u="' + esc(uid) + '" data-p="">↑ Torna alle cartelle</button>' : '') : `<button class="sec small" data-act="tdsu" data-u="${esc(uid)}" data-p="${esc(p.slice(0, p.lastIndexOf('/')))}">↑ Cartella superiore</button>`;
+    const cartelle = items.filter(i => i.dir), file = items.filter(i => !i.dir);
+    return `<div class="box">${titolo}<br><small>📁 ${esc(rel || p.split('/').pop())}</small>${su}
+      ${cartelle.map(c => `<a class="fld" data-act="tdnav" data-u="${esc(uid)}" data-p="${esc(p + '/' + c.name)}">📁 <b>${esc(c.name)}</b></a>`).join('')}
+      ${file.map(i => `<div class="fld">📄 ${esc(i.name)}<br><small>${dimen(i.size)}${i.mtime ? ' · ' + fData(i.mtime) : ''}</small>
+        <div class="row"><button class="sec small" data-act="tdapri" data-p="${esc(p + '/' + i.name)}" data-n="${esc(i.name)}">Apri</button><button class="sec small" data-act="tddown" data-p="${esc(p + '/' + i.name)}" data-n="${esc(i.name)}">⬇ Scarica</button></div></div>`).join('')}
+      ${!cartelle.length && !file.length ? `<small>${x.nuovo ? 'Carico…' : 'Cartella vuota.'}</small>` : ''}
+      ${x.err ? '<small>⚠️ ' + esc(x.err) + '</small>' : ''}
+      <small>Per aprire o scaricare serve la rete.</small></div>`;
   }
   async function scarica(p, n, apri) {
     if (!navigator.onLine || !SRV.on()) { ui.msg = 'Per aprire il documento serve la rete.'; render(); return; }
@@ -191,6 +210,8 @@ const DOC = (() => {
       tipoCorrente = t ? b : 'altro'; if (!t) nomeAltro = el.dataset.l; pend = null; elenco = null; ui.view = 'doc'; sorg = 'cam';
       render(); setTimeout(() => { try { document.getElementById('docinc').click(); } catch {} }, 0); return false;
     },
+    tdnav(el) { cur[el.dataset.u] = el.dataset.p; if (el.dataset.r) radice[el.dataset.u] = el.dataset.p; },
+    tdsu(el) { if (el.dataset.p === '') { delete cur[el.dataset.u]; delete radice[el.dataset.u]; } else cur[el.dataset.u] = el.dataset.p; },
     tdapri(el) { scarica(el.dataset.p, el.dataset.n, true); return false; },
     tddown(el) { scarica(el.dataset.p, el.dataset.n, false); return false; }
   };

@@ -490,7 +490,7 @@ async function viewTv() {
   <small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}${altri.length ? '<br>Con: ' + altri.map(esc).join(', ') : ''}</small>
   ${x.cartella_tecnico ? '' : '<div class="msg">⚠️ Cartella non ancora associata dal titolare: puoi lavorare normalmente, foto, collage e rapporti restano nel telefono e partono da soli appena la cartella viene associata.</div>'}
   <div class="box">${calendario(x.inizio, x.fine)}</div>
-  ${DOC.tripBox(x.uid)}
+  ${DOC.tripBox(x.uid, x.cartella_tecnico)}
   <div class="box">${ttSelect(x.uid, tt)}<small>Italia / EU / Extra EU: serve per il resoconto mensile delle ore.</small></div>
   <div class="box"><label>Rapporto ore del lavoro
     <select data-rt="${esc(x.uid)}">${Object.keys(RT).map(k => `<option value="${k}"${k === rt ? ' selected' : ''}>${RT[k]}</option>`).join('')}</select></label>

@@ -1,4 +1,4 @@
-const V = 'nova-tecnico-v32';
+const V = 'nova-tecnico-v33';
 const FILES = ['./', './index.html', './offline.js', './app.js', './ore.js', './mensile.js', './documenti.js', './auth.js', './nserver.js', './notifiche.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   // ogni file è salvato da solo: se uno non si scarica, gli altri restano comunque
