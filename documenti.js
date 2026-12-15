@@ -128,26 +128,29 @@ const DOC = (() => {
     if (!x || Date.now() - x.ts > 60000) { lst[p] = { items: x ? x.items : (rj('tec_ls_' + p) || {}).items || [], ts: Date.now(), nuovo: !x }; leggiDir(p); }
     return lst[p];
   }
-  function tripBox(uid, base) {
+  const aperte = {};                                            // aperte[uid] = {percorso: true}: cartelle espanse nell'albero
+  function tripBox(uid, base) {                                 // albero come il pannello laterale di Esplora file
     if (!base) return '';
-    let p = cur[uid];
-    const dr = dirDati(base);
-    const roots = (dr.items || []).filter(i => i.dir && eDocTec(i.name));
-    if (p === undefined && roots.length === 1) { p = cur[uid] = base + '/' + roots[0].name; radice[uid] = p; }
+    const dr = dirDati(base), roots = (dr.items || []).filter(i => i.dir && eDocTec(i.name));
     const titolo = '<b>📎 Documentazione tecnica</b>';
-    if (p === undefined) {                                       // nessuna cartella (o più d'una): scelta iniziale
-      if (!roots.length) return `<div class="box">${titolo}<br><small>${dr.err ? '⚠️ ' + esc(dr.err) : (dr.nuovo ? 'Carico…' : 'Il titolare non ha ancora creato la cartella «Documentazione» per questa trasferta.')}</small></div>`;
-      return `<div class="box">${titolo}${roots.map(r => `<a class="fld" data-act="tdnav" data-u="${esc(uid)}" data-p="${esc(base + '/' + r.name)}" data-r="1">📁 <b>${esc(r.name)}</b></a>`).join('')}</div>`;
-    }
-    const x = dirDati(p), items = x.items || [], rel = p.slice((radice[uid] || p).length).replace(/^\//, '');
-    const su = p === radice[uid] ? (roots.length > 1 ? '<button class="sec small" data-act="tdsu" data-u="' + esc(uid) + '" data-p="">↑ Torna alle cartelle</button>' : '') : `<button class="sec small" data-act="tdsu" data-u="${esc(uid)}" data-p="${esc(p.slice(0, p.lastIndexOf('/')))}">↑ Cartella superiore</button>`;
-    const cartelle = items.filter(i => i.dir), file = items.filter(i => !i.dir);
-    return `<div class="box">${titolo}<br><small>📁 ${esc(rel || p.split('/').pop())}</small>${su}
-      ${cartelle.map(c => `<a class="fld" data-act="tdnav" data-u="${esc(uid)}" data-p="${esc(p + '/' + c.name)}">📁 <b>${esc(c.name)}</b></a>`).join('')}
-      ${file.map(i => `<div class="fld">📄 ${esc(i.name)}<br><small>${dimen(i.size)}${i.mtime ? ' · ' + fData(i.mtime) : ''}</small>
-        <div class="row"><button class="sec small" data-act="tdapri" data-p="${esc(p + '/' + i.name)}" data-n="${esc(i.name)}">Apri</button><button class="sec small" data-act="tddown" data-p="${esc(p + '/' + i.name)}" data-n="${esc(i.name)}">⬇ Scarica</button></div></div>`).join('')}
-      ${!cartelle.length && !file.length ? `<small>${x.nuovo ? 'Carico…' : 'Cartella vuota.'}</small>` : ''}
-      ${x.err ? '<small>⚠️ ' + esc(x.err) + '</small>' : ''}
+    if (!roots.length) return `<div class="box">${titolo}<br><small>${dr.err ? '⚠️ ' + esc(dr.err) : (dr.nuovo ? 'Carico…' : 'Il titolare non ha ancora creato la cartella «Documentazione» per questa trasferta.')}</small></div>`;
+    const op = aperte[uid] = aperte[uid] || (Object.fromEntries(roots.map(r => [base + '/' + r.name, true])));
+    const riga = (depth, html) => `<div class="alb" style="padding-left:${6 + depth * 16}px">${html}</div>`;
+    const nodo = (p, nome, depth) => {
+      const o = !!op[p];
+      let h = riga(depth, `<a class="albn" data-act="tdtog" data-u="${esc(uid)}" data-p="${esc(p)}"><span class="chev">${o ? '▾' : '▸'}</span> 📁 <b>${esc(nome)}</b></a>`);
+      if (o) {
+        const x = dirDati(p), it = x.items || [];
+        h += it.filter(i => i.dir).map(c => nodo(p + '/' + c.name, c.name, depth + 1)).join('');
+        h += it.filter(i => !i.dir).map(f => riga(depth + 1, `<span class="albf"><a data-act="tdapri" data-p="${esc(p + '/' + f.name)}" data-n="${esc(f.name)}">📄 ${esc(f.name)}</a><small> · ${dimen(f.size)}</small></span><button class="sec small albd" data-act="tddown" data-p="${esc(p + '/' + f.name)}" data-n="${esc(f.name)}" title="Scarica">⬇</button>`)).join('');
+        if (!it.length) h += riga(depth + 1, `<small>${x.nuovo ? 'Carico…' : 'Cartella vuota'}</small>`);
+        if (x.err) h += riga(depth + 1, '<small>⚠️ ' + esc(x.err) + '</small>');
+      }
+      return h;
+    };
+    return `<div class="box">${titolo}<small> · tocca una cartella per aprirla, un file per aprirlo, ⬇ per scaricarlo</small>
+      <style>.alb{display:flex;align-items:center;gap:6px;padding-top:7px;padding-bottom:7px;border-bottom:1px solid rgba(255,255,255,.06)}.albn{flex:1;cursor:pointer}.chev{display:inline-block;width:14px;color:var(--verde)}.albf{flex:1;word-break:break-word}.albf a{cursor:pointer}.albd{width:auto;margin:0;padding:6px 12px}</style>
+      ${roots.map(r => nodo(base + '/' + r.name, r.name, 0)).join('')}
       <small>Per aprire o scaricare serve la rete.</small></div>`;
   }
   async function scarica(p, n, apri) {
@@ -210,6 +213,7 @@ const DOC = (() => {
       tipoCorrente = t ? b : 'altro'; if (!t) nomeAltro = el.dataset.l; pend = null; elenco = null; ui.view = 'doc'; sorg = 'cam';
       render(); setTimeout(() => { try { document.getElementById('docinc').click(); } catch {} }, 0); return false;
     },
+    tdtog(el) { const o = aperte[el.dataset.u] = aperte[el.dataset.u] || {}; o[el.dataset.p] = !o[el.dataset.p]; },
     tdnav(el) { cur[el.dataset.u] = el.dataset.p; if (el.dataset.r) radice[el.dataset.u] = el.dataset.p; },
     tdsu(el) { if (el.dataset.p === '') { delete cur[el.dataset.u]; delete radice[el.dataset.u]; } else cur[el.dataset.u] = el.dataset.p; },
     tdapri(el) { scarica(el.dataset.p, el.dataset.n, true); return false; },
