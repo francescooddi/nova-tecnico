@@ -116,7 +116,7 @@ const DOC = (() => {
     if (!tdocs[uid] || Date.now() - tdocs[uid].ts > 60000) { tdocs[uid] = tdocs[uid] || { ts: 0, items: d ? d.items : [] }; if (Date.now() - tdocs[uid].ts > 60000) { tdocs[uid].ts = Date.now(); leggiTrasf(uid); } }
     const x = tdocs[uid], items = (x && x.items) || [];
     return `<div class="box"><b>📎 Documentazione tecnica</b>
-      ${items.length ? items.map(i => `<div class="fld">📄 ${esc(i.name)}<br><small>${dimen(i.size)}${i.mtime ? ' · ' + fData(i.mtime) : ''}</small>
+      ${items.length ? items.map(i => `<div class="fld">📄 ${esc(i.name)}<br><small>${(i.dir || '').includes('/') ? '📁 ' + esc(i.dir.split('/').slice(1).join(' / ')) + ' · ' : ''}${dimen(i.size)}${i.mtime ? ' · ' + fData(i.mtime) : ''}</small>
         <button class="sec small" data-act="tdapri" data-p="${esc(i.path)}" data-n="${esc(i.name)}">Apri</button> <button class="sec small" data-act="tddown" data-p="${esc(i.path)}" data-n="${esc(i.name)}">⬇ Scarica</button></div>`).join('')
         : `<small>${x && x.err ? '⚠️ ' + esc(x.err) : (d && d.cache ? 'Nessun documento (ultimo aggiornamento salvato).' : 'Il titolare non ha ancora caricato documentazione per questa trasferta.')}</small>`}
       <small>Per aprirli o scaricarli serve la rete.</small></div>`;
