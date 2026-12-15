@@ -7,12 +7,14 @@ const DOC = (() => {
   const TIPI = [['passaporto', 'Passaporto', '🛂', '1'], ['carta_identita', 'Carta d’identità', '🪪', 'fb']];
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const dirDoc = () => 'Tecnici/' + (AUTH.user().folder || clean(AUTH.user().name)) + '/Documenti';
-  let elenco = null, errore = '', carico = false, tipoCorrente = '', nomeAltro = '', pend = null, forzaLati = '';
+  let elenco = null, errore = '', carico = false, tipoCorrente = '', nomeAltro = '', pend = null, forzaLati = '', sorg = 'cam';
+  const pag = {};                                                // scelta «una pagina / fronte e retro» fatta dal tecnico per i documenti non richiesti
   const tdocs = {};
   const rj = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
 
   // ---------- richieste del titolare ----------
-  const ric = () => rj('tec_ric') || [];
+  const evase = () => { const e = rj('tec_ric_ev') || {}, lim = Date.now() - 15 * 60000; for (const k of Object.keys(e)) if (e[k] < lim) delete e[k]; return e; };
+  const ric = () => { const e = evase(); return (rj('tec_ric') || []).filter(r => !e[r.id]); };      // le richieste appena soddisfatte spariscono subito, senza aspettare il server
   async function aggRic() {
     if (!navigator.onLine || !SRV.on()) return;
     try {
@@ -43,10 +45,10 @@ const DOC = (() => {
     const url = URL.createObjectURL(file);
     try {
       const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('immagine non leggibile')); i.src = url; });
-      const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      const k = Math.min(1, 2600 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
       const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
       const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
-      const blob = await new Promise((ok, ko) => cv.toBlob(b => b ? ok(b) : ko(new Error('conversione non riuscita')), 'image/jpeg', 0.85));
+      const blob = await new Promise((ok, ko) => cv.toBlob(b => b ? ok(b) : ko(new Error('conversione non riuscita')), 'image/jpeg', 0.9));
       return { blob, w, h };
     } finally { URL.revokeObjectURL(url); }
   }
@@ -74,11 +76,13 @@ const DOC = (() => {
     const k = tipoCorrente, t = TIPI.find(x => x[0] === k);
     const label = t ? t[1] : nomeAltro.trim(), base = t ? k : norm(nomeAltro);
     const r = ric().find(x => x.base === base);
-    const lati = r ? r.lati : (forzaLati || (t ? t[3] : 'fb'));
+    const lati = r ? r.lati : (pag[base] || (t ? t[3] : 'fb'));
     return { label, base, lati, daRichiesta: !!r };
   }
   async function invia(base, blob, ext) {
     await SRV.put(dirDoc(), base + '.' + ext, blob);
+    const e = evase(); for (const r of ric()) if (r.base === base && (r.lati !== 'fb' || ext === 'pdf')) e[r.id] = Date.now();
+    localStorage.setItem('tec_ric_ev', JSON.stringify(e));
     elenco = null; await leggi(); await aggRic();
   }
   async function carica(file) {
@@ -141,15 +145,15 @@ const DOC = (() => {
     const R = ric(), nomiOk = k => [k + '.jpg', k + '.pdf'];
     const ha = n => (elenco || []).find(x => nomiOk(n).includes(x.name.toLowerCase()));
     const rich = k => R.find(r => r.base === k);
-    const riga = ([k, t, ic, l0]) => { const d = ha(k), r = rich(k), lati = r ? r.lati : l0;
-      return `<div class="box"><b>${ic} ${t}</b>${r ? ' <small style="color:#ef4444">· richiesto dal titolare</small>' : ''}<br><small>${d ? '✅ caricato il ' + fData(d.mtime) : (elenco === null ? '…' : 'non ancora caricato')}${lati === 'fb' ? ' · fronte e retro' : ''}</small>
-      <button class="sec" data-act="docfoto" data-k="${k}">📷 ${d ? 'Sostituisci' : 'Scatta'}${lati === 'fb' ? ' (fronte e retro)' : ''}</button>
-      ${!r && l0 === 'fb' ? `<button class="sec small" data-act="docfoto" data-k="${k}" data-l="1">solo una pagina</button>` : ''}
-      ${!r && l0 === '1' ? `<button class="sec small" data-act="docfoto" data-k="${k}" data-l="fb">fronte e retro</button>` : ''}</div>`; };
+    const bott = (k, lati) => `<div class="row"><button class="sec" data-act="docfoto" data-k="${k}" data-s="cam">📷 Fotocamera</button><button class="sec" data-act="docfoto" data-k="${k}" data-s="gal">🖼 Galleria</button></div>`;
+    const riga = ([k, t, ic, l0]) => { const d = ha(k), r = rich(k), lati = r ? r.lati : (pag[k] || l0);
+      return `<div class="box"><b>${ic} ${t}</b>${r ? ' <small style="color:#ef4444">· richiesto dal titolare</small>' : ''}<br><small>${d ? '✅ caricato il ' + fData(d.mtime) : (elenco === null ? '…' : 'non ancora caricato')} · ${lati === 'fb' ? 'fronte e retro' : 'una pagina'}</small>
+      ${bott(k, lati)}
+      ${!r ? `<button class="sec small" data-act="docpag" data-k="${k}">${lati === 'fb' ? 'Cambia: solo una pagina' : 'Cambia: fronte e retro'}</button>` : ''}</div>`; };
     const altri = (elenco || []).filter(x => !TIPI.some(([k]) => nomiOk(k).includes(x.name.toLowerCase())));
     const rAltri = R.filter(r => !TIPI.some(([k]) => k === r.base));
     const prossimo = pend ? `<div class="box" style="border:2px solid var(--verde)"><b>✅ Fronte acquisito: ${esc(pend.label)}</b><br><small>Ora scatta il retro: i due lati vengono uniti in un solo PDF.</small>
-      <button data-act="docretro">📷 Scatta il retro</button><button class="sec small" data-act="docannulla">Annulla</button></div>` : '';
+      <div class="row"><button data-act="docretro" data-s="cam">📷 Fotocamera</button><button class="sec" data-act="docretro" data-s="gal">🖼 Galleria</button></div><button class="sec small" data-act="docannulla">Annulla</button></div>` : '';
     return `<h1>🪪 I miei documenti</h1>
     <small>Foto dei tuoi documenti per l'azienda. Le possono vedere solo il titolare e gli amministratori. Se ne carichi una nuova, sostituisce la precedente.</small>
     ${prossimo}${TIPI.map(riga).join('')}
@@ -157,10 +161,11 @@ const DOC = (() => {
       <input type="text" id="docnome" placeholder="Che documento è? (es. patente, visto)" value="${esc(nomeAltro)}" maxlength="40" autocomplete="off">
       ${rAltri.length ? '<small style="color:#ef4444">Richiesti: ' + rAltri.map(r => esc(r.label)).join(', ') + '</small><br>' : ''}
       ${altri.length ? '<small>Già caricati: ' + altri.map(x => esc(x.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ')) + ' (' + fData(x.mtime) + ')').join(', ') + '</small>' : ''}
-      <button class="sec" data-act="docfoto" data-k="altro">📷 Scatta (fronte e retro)</button>
-      <button class="sec small" data-act="docfoto" data-k="altro" data-l="1">solo una pagina</button></div>
+      <small>${(pag[norm(nomeAltro)] || 'fb') === 'fb' ? 'fronte e retro' : 'una pagina'}</small>
+      ${bott('altro')}
+      <button class="sec small" data-act="docpag" data-k="altro">${(pag[norm(nomeAltro)] || 'fb') === 'fb' ? 'Cambia: solo una pagina' : 'Cambia: fronte e retro'}</button></div>
     ${errore ? '<div class="msg">⚠️ ' + esc(errore) + '</div>' : ''}
-    <small>Serve la rete per caricare. Per usare una foto già nella galleria, nella schermata della fotocamera scegli la galleria.</small>
+    <small>📷 Fotocamera usa la fotocamera del telefono a piena qualità: appoggia il documento su un piano scuro, con buona luce e senza riflessi, e inquadralo per intero. 🖼 Galleria serve per una foto già scattata. Serve la rete per caricare.</small>
     <button class="sec" data-act="docback" style="margin-top:14px">← Indietro</button>`;
   }
   const actions = {
@@ -168,21 +173,22 @@ const DOC = (() => {
     docback() { pend = null; ui.view = 'home'; },
     docfoto(el) {
       const inp = document.getElementById('docnome'); if (inp) nomeAltro = inp.value;
-      tipoCorrente = el.dataset.k; forzaLati = el.dataset.l || '';
+      tipoCorrente = el.dataset.k; sorg = el.dataset.s || 'cam';
       if (tipoCorrente === 'altro' && !norm(nomeAltro)) { ui.msg = 'Scrivi prima che documento è.'; return; }
-      pend = null; document.getElementById('docin').click(); return false;
+      pend = null; document.getElementById(sorg === 'gal' ? 'docin' : 'docinc').click(); return false;
     },
-    docretro() { document.getElementById('docin').click(); return false; },
+    docpag(el) { const inp = document.getElementById('docnome'); if (inp) nomeAltro = inp.value; const k = el.dataset.k === 'altro' ? norm(nomeAltro) : el.dataset.k; if (!k) { ui.msg = 'Scrivi prima che documento è.'; return; } const t = TIPI.find(x => x[0] === k), cur = pag[k] || (t ? t[3] : 'fb'); pag[k] = cur === 'fb' ? '1' : 'fb'; },
+    docretro(el) { sorg = el.dataset.s || sorg; document.getElementById(sorg === 'gal' ? 'docin' : 'docinc').click(); return false; },
     docannulla() { pend = null; },
     docric(el) {                                                    // dal riquadro rosso in home: si parte subito dalla fotocamera
       const b = el.dataset.b, t = TIPI.find(x => x[0] === b);
-      tipoCorrente = t ? b : 'altro'; if (!t) nomeAltro = el.dataset.l; forzaLati = ''; pend = null; elenco = null; ui.view = 'doc';
-      render(); setTimeout(() => { try { document.getElementById('docin').click(); } catch {} }, 0); return false;
+      tipoCorrente = t ? b : 'altro'; if (!t) nomeAltro = el.dataset.l; pend = null; elenco = null; ui.view = 'doc'; sorg = 'cam';
+      render(); setTimeout(() => { try { document.getElementById('docinc').click(); } catch {} }, 0); return false;
     },
     tdapri(el) { scarica(el.dataset.p, el.dataset.n, true); return false; },
     tddown(el) { scarica(el.dataset.p, el.dataset.n, false); return false; }
   };
   document.addEventListener('input', e => { if (e.target.id === 'docnome') nomeAltro = e.target.value; });
-  document.addEventListener('change', e => { if (e.target.id !== 'docin') return; const f = e.target.files[0]; e.target.value = ''; if (f) carica(f); });
+  document.addEventListener('change', e => { if (e.target.id !== 'docin' && e.target.id !== 'docinc') return; const f = e.target.files[0]; e.target.value = ''; if (f) carica(f); });
   return { view, actions, banner, aggRic, tripBox };
 })();
