@@ -63,6 +63,10 @@ const SRV = (() => {
             await mutate(t0.id, x => { x.svd = dir; });
           }
           if (t0.rep && !t0.rep.sv) {
+            if (t0.rep.dati) {                                      // gli orari del report, per il report unico (se il server è vecchio o la trasferta non è più mia si prosegue col solo PDF)
+              try { await call('/api/ore/trasferta', { method: 'POST', body: JSON.stringify({ uid: t0.sid, dati: t0.rep.dati }), headers: { 'Content-Type': 'application/json' } }); }
+              catch (e) { if (e.status !== 404 && e.status !== 403) throw e; }
+            }
             const b = await bGet(t0.rep.key);
             if (b) { await put(dir, t0.rep.name, b); n++; await mutate(t0.id, x => { if (x.rep && x.rep.key === t0.rep.key && x.rep.name === t0.rep.name) x.rep.sv = true; }); }
           }

@@ -99,7 +99,7 @@ const ORE = (() => {
     if (!o.tecnicoUser) { o.tecnicoUser = ME().username; o.tecnicoNome = ME().name; ch = true; }
     const lay = t.rtype === 'nova' ? 'nova' : 'fosber';
     if (o.layout !== lay) { o.layout = lay; ch = true; }
-    if (!o.jobs && t.luogo) { o.jobs = t.luogo; ch = true; }
+    if (o.jobs && t.luogo && o.jobs === t.luogo) { o.jobs = ''; ch = true; }      // «Jobs» è il macchinario della linea: lo scrive il tecnico (prima si riempiva da solo col luogo della trasferta)
     const cd = datiCartella(cartellaDi(t));                    // Customer / Contact / BES vengono dal nome della cartella assegnata dal titolare: il tecnico non li modifica
     o.auto = o.auto || {};
     for (const k of ['cliente', 'contatto', 'bes']) {
@@ -133,10 +133,10 @@ const ORE = (() => {
   function cardGiorno(g) {
     const m = minuti(g), isOther = g.n === 'Other';
     return `<div class="box day" id="dc-${g.d}">
-      <div class="dayh"><b>${etichetta(g.d)}</b><label class="dcal" title="Cambia la data">📅<input type="date" data-d="${g.d}" data-k="d" value="${g.d}"></label><span>Ore: <b id="h-${g.d}">${fmtOre(m) || '—'}</b></span>
+      <div class="dayh"><b>${etichetta(g.d)}</b><label class="dcal" title="Cambia la data">📅<input type="date" data-d="${g.d}" data-k="d" value="${g.d}"></label><span id="ho-${g.d}"${m ? '' : ' hidden'}>Ore: <b id="h-${g.d}">${fmtOre(m)}</b></span>
         <a class="x" data-act="oredel" data-d="${g.d}" title="Togli il giorno">✕</a></div>
       ${viaggio2(g) ? `<div class="tgrid"><label>Inizio viaggio<select data-d="${g.d}" data-k="a1">${opzioni(g.a1)}</select></label>
-        <label>Fine viaggio<select data-d="${g.d}" data-k="b1">${opzioni(g.b1)}</select></label></div>` : `<div class="tgrid">
+        <label>Fine viaggio<select data-d="${g.d}" data-k="b1">${opzioni(g.b1)}</select></label></div>${g.a1 && !g.b1 ? '<small id="vh-' + g.d + '">Viaggio in corso: le ore si calcolano quando scrivi l\'ora di arrivo.</small>' : ''}` : `<div class="tgrid">
         <label>Da<select data-d="${g.d}" data-k="a1">${opzioni(g.a1)}</select></label>
         <label>A<select data-d="${g.d}" data-k="b1">${opzioni(g.b1)}</select></label>
         <label>Da<select data-d="${g.d}" data-k="a2">${opzioni(g.a2)}</select></label>
@@ -154,7 +154,7 @@ const ORE = (() => {
     if (!t) { ui.view = 'home'; return viewHome(); }
     if (ensure(t)) await tPut(t);
     const o = t.ore, firmata = !!o.firma, fosber = o.layout === 'fosber';
-    const fs = await firmaSalvata(), ft = o.firmaTec ? await bGet(o.firmaTec) : null;
+    const fs = await firmaSalvata(), ft = o.firmaTec ? await bGet(o.firmaTec) : null, SU = await statoUnico(t);
     return `<h1>⏱ Ore di lavoro</h1>
     <small>${esc(t.name)} · ${t.rtype === 'nova' ? 'modello Nova' : 'modello Fosber'}</small>
     <div class="box">
@@ -195,6 +195,7 @@ const ORE = (() => {
       ${t.rep ? `<small>${t.rep.sv ? (t.omod && t.omod > (t.rep.omod || 0) ? '⚠️ Ci sono modifiche non ancora salvate sul server.' : '✅ Salvato sul server.') : '⏳ Salvataggio in attesa di rete.'}</small>` : '<small>Non ancora salvato sul server.</small>'}
       <button data-act="oresrv">💾 ${t.rep ? 'Aggiorna sul server' : 'Salva sul server'}</button>
     </div>
+    ${boxUnico(t, SU)}
     <button class="sec" data-act="oreback" style="margin-top:14px">← Indietro</button>`;
   }
   async function sigUrl(key) { const b = await bGet(key); return b ? thumb(b) : ''; }
@@ -223,8 +224,8 @@ const ORE = (() => {
         if (v === 'Travel' && g.n !== 'Travel') {
           g.bk = { a1: g.a1, b1: g.b1, a2: g.a2, b2: g.b2 };                       // si ricordano gli orari di prima, nel caso cambi idea
           const tip = g.a1 === TIPICO.a1 && g.b1 === TIPICO.b1 && g.a2 === TIPICO.a2 && g.b2 === TIPICO.b2;
-          if (!g.b1 && g.b2) g.b1 = g.b2;
-          if (tip) { g.a1 = ''; g.b1 = ''; }                                       // orari standard mai toccati: il viaggio parte vuoto
+          g.b1 = '';                                                               // l'ora di arrivo non c'è ancora: niente totale finché non la scrivi tu
+          if (tip) g.a1 = '';                                                      // orari standard mai toccati: il viaggio parte vuoto
           g.a2 = ''; g.b2 = '';
         } else if (v !== 'Travel' && g.n === 'Travel' && g.bk) {
           if (!g.a1 && !g.b1) { g.a1 = g.bk.a1; g.b1 = g.bk.b1; g.a2 = g.bk.a2; g.b2 = g.bk.b2; }
@@ -232,7 +233,9 @@ const ORE = (() => {
         }
       }
       g[k] = v;
-      const h = document.getElementById('h-' + d); if (h) h.textContent = fmtOre(minuti(g)) || '—';
+      const h = document.getElementById('h-' + d); if (h) h.textContent = fmtOre(minuti(g));
+      const ho = document.getElementById('ho-' + d); if (ho) ho.hidden = !minuti(g);
+      const vh = document.getElementById('vh-' + d); if (vh && g.b1) vh.remove();
     });
     if (k === 'n') { const y = window.scrollY; pr.then(() => render()).then(() => window.scrollTo(0, y)); }
     if (k === 'n') { const x = document.getElementById('x-' + d); if (x) { x.hidden = v !== 'Other'; if (v === 'Other') x.focus(); } }
@@ -311,7 +314,7 @@ const ORE = (() => {
   const cacheFile = {};
   const carica = async (f) => cacheFile[f] || (cacheFile[f] = await (await fetch(f)).arrayBuffer());
 
-  async function buildPdf(t) {
+  async function buildPdf(t, opts) {
     const { PDFDocument, StandardFonts, rgb } = PDFLib;
     const o = t.ore, L = LAYOUT[o.layout] || LAYOUT.fosber, dy = L.dy;
     const tmpl = await PDFDocument.load(await carica(L.tpl));
@@ -323,8 +326,8 @@ const ORE = (() => {
     const fT = (await firmaSalvata()) || (o.firmaTec ? await bGet(o.firmaTec) : null);
     const sigTec = fT ? await out.embedPng(await fT.arrayBuffer()) : null;
     const nero = rgb(0, 0, 0), bianco = rgb(1, 1, 1);
-    const giorni = o.giorni, pagine = Math.max(1, Math.ceil(giorni.length / PER_PAGINA));
-    const tecnici = [o.tecnicoNome || ME().name, ...o.extra].join(', ');
+    const giorni = (opts && opts.righe) || o.giorni, pagine = Math.max(1, Math.ceil(giorni.length / PER_PAGINA));
+    const tecnici = (opts && opts.tecnici) || [o.tecnicoNome || ME().name, ...o.extra].join(', ');
 
     for (let p = 0; p < pagine; p++) {
       const [pg] = await out.copyPages(tmpl, [0]);
@@ -354,8 +357,8 @@ const ORE = (() => {
         const base = 206.5 + 13.95 * r;
         tx(fmtData(g.d), 62.55, base, fR, 10.5);
         [[g.a1, 122.75], [g.b1, 165.25], [g.a2, 207.75], [g.b2, 250.35]].forEach(([v, x]) => tx(fmtOra(v), x, base, fB, 10));
-        tx(g.n === 'Other' ? g.x : g.n, 292.85, base + 1.9, fB, 10, 212);
-        tx(fmtOre(minuti(g)), 512.55, base, fB, 10);
+        tx(g.nn !== undefined ? g.nn : (g.n === 'Other' ? g.x : g.n), 292.85, base + 1.9, fB, 10, 212);
+        tx(g.hh !== undefined ? g.hh : fmtOre(minuti(g)), 512.55, base, fB, 10);
       });
 
       if (L.extra) {                                           // safety (solo modello Fosber)
@@ -407,9 +410,59 @@ const ORE = (() => {
     const nome = (clean(t.name) || 'trasferta') + (t.sfx || '') + '_' + dd + '.pdf', key = `${id}/ore.pdf`;
     if (!salva) { mostraPdf(blob, nome); return; }                 // copia per il cliente: niente server
     await bPut(key, blob);
-    await mutate(id, x => { x.rep = { key, name: nome, sv: false, omod: x.omod || 0 }; });
+    const oo = t.ore, dati = { layout: oo.layout, cliente: oo.cliente, contatto: oo.contatto, bes: oo.bes, jobs: oo.jobs, garanzia: oo.garanzia, safety: oo.safety, extra: oo.extra || [],
+      giorni: oo.giorni.map(g => ({ d: g.d, a1: g.a1 || '', b1: g.b1 || '', a2: g.a2 || '', b2: g.b2 || '', n: g.n || '', x: g.x || '' })) };     // gli orari partono insieme al PDF: servono al report unico
+    await mutate(id, x => { x.rep = { key, name: nome, sv: false, omod: x.omod || 0, dati }; });
     srvKick();
     ui.msg = navigator.onLine ? 'PDF salvato: sta partendo verso la cartella della trasferta.' : 'PDF creato: sarà salvato sul server appena c\'è rete.';
+  }
+
+
+  // ---------- report unico (trasferte con più tecnici) ----------
+  const memo = {};
+  async function statoUnico(t) {
+    if (!t || !t.sid) return null;
+    const k = 'nc_unico_' + t.sid;
+    if (memo[t.sid] && Date.now() - memo[t.sid].ts < 20000) return memo[t.sid].S;
+    try {
+      if (typeof SRV !== 'undefined' && SRV.on() && navigator.onLine) {
+        const S = await (await SRV.call('/api/ore/trasferta?uid=' + encodeURIComponent(t.sid), { timeout: 4000 })).json();
+        memo[t.sid] = { ts: Date.now(), S };
+        try { localStorage.setItem(k, JSON.stringify({ ...S, tecnici: S.tecnici.map(({ dati, ...x }) => x) })); } catch (e) { /* niente */ }
+        return S;
+      }
+    } catch (e) { /* offline o server non aggiornato */ }
+    try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
+  }
+  const nomeNota = g => g.n === 'Other' ? (g.x || '') : (g.n || '');
+  // stessa giornata + stessi orari + stessa voce = una riga sola con tutti i cognomi; orari diversi = righe separate
+  function righeUnite(elenco) {
+    const m = new Map();
+    for (const e of elenco) for (const g of (e.giorni || [])) {
+      if (!(g.a1 || g.b1 || g.a2 || g.b2 || g.n)) continue;
+      const k = [g.d, g.a1 || '', g.b1 || '', g.a2 || '', g.b2 || '', nomeNota(g)].join('|');
+      if (!m.has(k)) m.set(k, { d: g.d, a1: g.a1 || '', b1: g.b1 || '', a2: g.a2 || '', b2: g.b2 || '', n: g.n || '', x: g.x || '', cogn: [], ord: m.size });
+      const r = m.get(k); if (!r.cogn.includes(e.cognome)) r.cogn.push(e.cognome);
+    }
+    return [...m.values()].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.ord - b.ord).map(r => {
+      const nota = nomeNota(r);
+      return { ...r, nn: (nota ? nota + ' - ' : '') + r.cogn.join(', '), hh: fmtOre(minuti(r)) };
+    });
+  }
+  function boxUnico(t, S) {
+    if (!S || !S.attivo || !S.tecnici || S.tecnici.length < 2) return '';
+    const me = ME().username, io = S.tecnici.find(x => x.username === me); if (!io) return '';
+    const mioOk = !!(t.rep && t.rep.sv && !(t.omod && t.omod > (t.rep.omod || 0)));
+    const ok = x => x.username === me ? mioOk : x.ok;
+    const righe = S.tecnici.map(x => `<small>${ok(x) ? '✅' : '⏳'} ${esc(x.nome)}${x.username === me ? ' (tu)' : ''}${ok(x) ? ' · report salvato' : ' · report non ancora salvato'}</small>`).join('<br>');
+    const ult = S.tecnici.find(x => x.username === S.ultimo), sono = S.ultimo === me;
+    const mancano = S.tecnici.filter(x => x.username !== me && !x.ok);
+    let fondo;
+    if (S.unito) fondo = '<small>✅ Il report unico è già stato creato.</small>' + (sono ? '<button class="sec" data-act="oreunisci">🔗 Rifai il report unico</button>' : '');
+    else if (sono) fondo = (mancano.length ? `<small style="color:#ef4444"><b>⚠️ Mancano i report di: ${esc(mancano.map(x => x.cognome || x.nome).join(', '))}.</b> Finché non li salvano non puoi creare il report unico. A loro arriva un avviso ogni ora.</small>` : '<small>Tutti i colleghi hanno salvato: puoi creare il report unico.</small>')
+      + '<button data-act="oreunisci">🔗 Crea il report unico</button>';
+    else fondo = `<small>Il report unico lo crea ${esc((ult && (ult.cognome || ult.nome)) || 'l\'ultimo tecnico rimasto')}, quando parte. Salva il tuo report il prima possibile.</small>`;
+    return `<div class="box"${!sono && !mioOk ? ' style="border:2px solid #ef4444"' : ''}><b>👥 Report unico della trasferta</b><br>${righe}<br>${fondo}</div>`;
   }
 
   // ---------- azioni ----------
@@ -487,6 +540,27 @@ const ORE = (() => {
       if (!confirm('Salvare questa firma come tua firma permanente? Verrà usata in automatico su tutti i documenti e non potrai più cambiarla da qui.')) return false;
       await firmaSalva(b);
       ui.msg = 'Firma salvata nella tua cartella: da ora viene usata in automatico.';
+    },
+    async oreunisci() {
+      const t = await tGet(ui.oid); if (!t || !t.sid) { ui.msg = 'Questa trasferta non è assegnata dal titolare.'; return true; }
+      if (!navigator.onLine || !SRV.on()) { ui.msg = 'Per unire i report serve la rete.'; return true; }
+      busy(true);
+      try {
+        const S = await (await SRV.call('/api/ore/trasferta?uid=' + encodeURIComponent(t.sid), { timeout: 20000 })).json();
+        const me = ME().username, mancano = S.tecnici.filter(x => x.username !== me && !x.ok);
+        if (mancano.length) { ui.msg = 'Mancano i report di: ' + mancano.map(x => x.cognome || x.nome).join(', ') + '. Non posso unire finché non li salvano.'; busy(false); return true; }
+        if (!t.ore || !t.ore.giorni.length) { ui.msg = 'Il tuo report non ha giorni.'; busy(false); return true; }
+        const elenco = S.tecnici.map(x => ({ cognome: x.cognome || x.nome, giorni: x.username === me ? t.ore.giorni : ((x.dati && x.dati.giorni) || []) }));
+        const blob = await buildPdf(t, { righe: righeUnite(elenco), tecnici: S.tecnici.map(x => x.nome).join(', ') });
+        const dd = (t.ore.dataFirma || iso(new Date())).split('-').reverse().join('-'), nome = (clean(t.name) || 'trasferta') + '_UNICO_' + dd + '.pdf';
+        if (t.sdir) {
+          await SRV.put(t.sdir, nome, blob);
+          await SRV.call('/api/ore/unito', { method: 'POST', body: JSON.stringify({ uid: t.sid }), headers: { 'Content-Type': 'application/json' } });
+          memo[t.sid] = null; ui.msg = 'Report unico salvato nella cartella della trasferta.';
+        } else ui.msg = 'Report unico creato, ma la cartella della trasferta non è associata: non l\'ho salvato sul server.';
+        mostraPdf(blob, nome);
+      } catch (e) { ui.msg = 'Errore: ' + (e.message || e); }
+      busy(false); return true;
     },
     async orepdf() {
       busy(true);

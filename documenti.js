@@ -153,17 +153,78 @@ const DOC = (() => {
       ${roots.map(r => nodo(base + '/' + r.name, r.name, 0)).join('')}
       <small>Per aprire o scaricare serve la rete.</small></div>`;
   }
+  // ---------- visualizzatore interno (PDF, immagini, testo): niente nuova scheda, che sul telefono restava bianca ----------
+  const MIME = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', txt: 'text/plain', csv: 'text/plain', log: 'text/plain' };
+  const estens = n => ((String(n).split('.').pop()) || '').toLowerCase();
+  let pdfDoc = null, giro = 0;
+  function chiudiVista() {
+    const v = document.getElementById('docvista'); if (v) v.remove();
+    document.body.style.overflow = ''; giro++;
+    if (pdfDoc) { try { pdfDoc.destroy(); } catch (e) { /* niente */ } pdfDoc = null; }
+  }
+  const caricaPdfJs = () => window.pdfjsLib ? Promise.resolve() : new Promise((ok, ko) => {
+    const s = document.createElement('script'); s.src = 'pdf.min.js';
+    s.onload = () => { try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js'; ok(); } catch (e) { ko(e); } };
+    s.onerror = () => ko(new Error('visualizzatore PDF non raggiungibile')); document.head.appendChild(s);
+  });
+  function scaricaBlob(b, n) { const url = URL.createObjectURL(b), a = document.createElement('a'); a.href = url; a.download = n; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000); }
+  async function vista(b, n) {
+    chiudiVista();
+    const ext = estens(n), v = document.createElement('div'); v.id = 'docvista';
+    v.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#0a1a24;display:flex;flex-direction:column';
+    v.innerHTML = `<div style="display:flex;gap:6px;align-items:center;padding:8px 10px;background:#10303f;color:#e6f0f5"><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(n)}</b>
+      <button class="sec small" id="dvm" style="width:auto;margin:0;padding:6px 14px">−</button><button class="sec small" id="dvp" style="width:auto;margin:0;padding:6px 14px">+</button>
+      <button class="sec small" id="dvd" style="width:auto;margin:0;padding:6px 12px" title="Scarica">⬇</button><button class="small" id="dvx" style="width:auto;margin:0;padding:6px 14px">✕</button></div>
+      <div id="dvc" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:6px;text-align:center;color:#e6f0f5"></div>`;
+    document.body.appendChild(v); document.body.style.overflow = 'hidden';
+    const c = v.querySelector('#dvc'); let zoom = 1, ridisegna = () => {};
+    v.querySelector('#dvx').onclick = chiudiVista;
+    v.querySelector('#dvd').onclick = () => scaricaBlob(b, n);
+    v.querySelector('#dvm').onclick = () => { zoom = Math.max(0.6, zoom - 0.4); ridisegna(); };
+    v.querySelector('#dvp').onclick = () => { zoom = Math.min(3.4, zoom + 0.4); ridisegna(); };
+    if (ext === 'pdf') {
+      c.textContent = 'Apro il documento…';
+      await caricaPdfJs();
+      const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await b.arrayBuffer()) }).promise; pdfDoc = doc;
+      ridisegna = async () => {
+        const tok = ++giro, w = Math.max(200, (c.clientWidth - 12) * zoom); c.innerHTML = '';
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5, 2400 / w), pagine = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+          const pg = await doc.getPage(i); if (tok !== giro) return;
+          const v0 = pg.getViewport({ scale: 1 }), sc = w / v0.width, cv = document.createElement('canvas');
+          cv.style.cssText = `width:${w}px;height:${v0.height * sc}px;background:#fff;margin:0 auto 8px;display:block`; cv.dataset.i = i; c.appendChild(cv); pagine.push([cv, pg, sc]);
+        }
+        const fatte = new Set(), io = new IntersectionObserver(es => es.forEach(async e => {
+          if (!e.isIntersecting || fatte.has(e.target)) return; fatte.add(e.target);
+          const [cv, pg, sc] = pagine.find(q => q[0] === e.target), vp = pg.getViewport({ scale: sc * dpr });
+          cv.width = vp.width; cv.height = vp.height;
+          try { await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; } catch (er) { /* pagina saltata */ }
+        }), { root: c, rootMargin: '800px 0px' });
+        pagine.forEach(q => io.observe(q[0]));
+      };
+      await ridisegna();
+    } else if (MIME[ext] && MIME[ext].startsWith('image/')) {
+      const url = URL.createObjectURL(new Blob([b], { type: MIME[ext] })), im = document.createElement('img');
+      im.src = url; im.style.cssText = 'max-width:none;height:auto;display:block;margin:0 auto'; c.appendChild(im);
+      ridisegna = () => { im.style.width = (100 * zoom) + '%'; }; ridisegna();
+    } else {
+      const pre = document.createElement('pre'); pre.style.cssText = 'text-align:left;white-space:pre-wrap;word-break:break-word;margin:0'; pre.textContent = await b.text(); c.appendChild(pre);
+      ridisegna = () => { pre.style.fontSize = (14 * zoom) + 'px'; }; ridisegna();
+    }
+  }
   async function scarica(p, n, apri) {
     if (!navigator.onLine || !SRV.on()) { ui.msg = 'Per aprire il documento serve la rete.'; render(); return; }
-    const w = apri ? window.open('', '_blank') : null;
     busy(true);
     try {
       const b = await (await SRV.call('/api/file?path=' + encodeURIComponent(p), { timeout: 120000 })).blob();
-      const url = URL.createObjectURL(b);
-      if (apri && w) w.location = url;
-      else { const a = document.createElement('a'); a.href = url; a.download = n; document.body.appendChild(a); a.click(); a.remove(); }
-      setTimeout(() => URL.revokeObjectURL(url), 120000);
-    } catch (e) { if (w) w.close(); ui.msg = 'Errore: ' + (e.message || e); }
+      if (apri && MIME[estens(n)]) {
+        try { await vista(b, n); }
+        catch (e) { chiudiVista(); scaricaBlob(b, n); ui.msg = 'Non riesco a mostrare il file qui, l\'ho scaricato.'; }
+      } else {
+        scaricaBlob(b, n);
+        if (apri) ui.msg = 'Questo tipo di file non si apre nell\'app: l\'ho scaricato.';
+      }
+    } catch (e) { ui.msg = 'Errore: ' + (e.message || e); }
     busy(false); render();
   }
 
