@@ -56,7 +56,7 @@ const SRV = (() => {
           if (m.nome && clean(m.nome) && clean(m.nome) !== t0.name) t0 = await mutate(t0.id, x => { x.name = clean(m.nome); }) || { ...t0, name: clean(m.nome) };     // il titolare ha rinominato la trasferta (es. nome della cartella)
           const nd = m.cartella_tecnico || '';                      // cartella associata (o cambiata, o tolta) dal titolare
           if (nd !== (t0.sdir || '')) t0 = await mutate(t0.id, x => { x.sdir = nd; x.svd = ''; }) || { ...t0, sdir: nd, svd: '' };
-          if (!t0.sdir) continue;                                   // cartella non associata: resta tutto nel telefono
+          if (!t0.sdir) { await statoInvia(t0.id); continue; }       // cartella non associata: resta tutto nel telefono
           const dir = t0.sdir, cart = dir + '/scontrini';
           if (t0.svd !== dir) {                                    // cartella nuova, oppure la trasferta è stata rinominata
             await call('/api/mkdir?path=' + encodeURIComponent(cart), { method: 'POST' });
@@ -74,6 +74,7 @@ const SRV = (() => {
             const b = await bGet(c0.key);
             if (b) { await put(cart, c0.name.replace(/^collage_/, 'scontrini' + (t0.sfx || '') + '_'), b); n++; await mutate(t0.id, x => { const c = x.collages.find(k => k.key === c0.key); if (c) c.sv = true; }); }
           }
+          await statoInvia(t0.id);                                  // al titolare: trasferta chiusa? scontrini e report già su OneDrive?
         }
         if (typeof ORE !== 'undefined') await ORE.firmaInvia();
         if (typeof MESE !== 'undefined') n += await MESE.sync(put);
@@ -84,6 +85,15 @@ const SRV = (() => {
     if ((n || err !== old) && typeof render === 'function' && ui.view !== 'srv') render();
   }
 
+  // dice al server a che punto è la trasferta (chiusa, collage caricati, report salvato); lo manda solo se è cambiato qualcosa
+  async function statoInvia(id) {
+    const t = await tGet(id); if (!t || !t.sid) return;
+    const cl = t.collages || [], rep = (!t.ore || !(t.ore.giorni || []).length) ? 0 : (t.rep && t.rep.sv && !(t.omod && t.omod > (t.rep.omod || 0)) ? 1 : 2);
+    const st = JSON.stringify({ uid: t.sid, chiusa: t.status === 'closed', nc: cl.length, nok: cl.filter(c => c.sv).length, np: (t.pending || []).length, rep }), k = 'tec_chs_' + t.sid;
+    if (g(k) === st) return;
+    try { await call('/api/trasferte/stato', { method: 'POST', body: st, headers: { 'Content-Type': 'application/json' } }); s(k, st); }
+    catch (e) { if (e.status !== 404 && e.status !== 403) throw e; }
+  }
   async function inCoda() {
     let q = 0;
     for (const t of await tAll()) q += (t.rep && !t.rep.sv ? 1 : 0) + (t.collages || []).filter(c => !c.sv).length;
