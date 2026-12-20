@@ -130,11 +130,43 @@ const ORE = (() => {
 
   // giorno di viaggio: solo inizio e fine (se per vecchi dati ci sono anche gli altri due orari, restano visibili)
   const viaggio2 = g => g.n === 'Travel' && !g.a2 && !g.b2;
+
+  // ---------- giorni passati: chiusi, e avviso se mai controllati ----------
+  // Un giorno passato è «non controllato» se il tecnico non l'ha mai aperto né modificato (g.ok) e ha ancora
+  // i valori messi dall'app: orario standard nei feriali, vuoto nel fine settimana, senza nota.
+  // Se il tecnico l'aveva già cambiato (anche prima di questa versione) conta come controllato.
+  const aperti = new Set();                                  // giorni passati riaperti a mano (solo finché resti nella schermata)
+  const passato = g => g.d < iso(new Date());
+  const automatico = g => {
+    if (g.n || g.x) return false;
+    const w = parse(g.d).getDay(), fer = w !== 0 && w !== 6;
+    return fer ? (g.a1 === TIPICO.a1 && g.b1 === TIPICO.b1 && g.a2 === TIPICO.a2 && g.b2 === TIPICO.b2) : !(g.a1 || g.b1 || g.a2 || g.b2);
+  };
+  const nonControllato = g => passato(g) && !g.ok && automatico(g);
+  const nonControllati = t => ((t && t.ore && t.ore.giorni) || []).filter(nonControllato);
+  // prima di dare il rapporto (server, cliente, firma, report unico): se ci sono giorni non controllati chiede conferma
+  function confermaRilascio(t) {
+    const nc = nonControllati(t);
+    if (!nc.length) return true;
+    return confirm(`⚠️ Ore non controllate\n\nNon hai controllato ${nc.length === 1 ? 'il giorno' : 'i giorni'}: ${nc.map(g => etichetta(g.d)).join(', ')}.\n\nSei sicuro di rilasciare il rapporto ore?`);
+  }
+
   function cardGiorno(g) {
     const m = minuti(g), isOther = g.n === 'Other';
+    if (passato(g) && !aperti.has(g.d)) {
+      const nota = g.n === 'Other' ? (g.x || 'Other') : g.n;
+      const orari = viaggio2(g) ? [g.a1, g.b1] : [g.a1, g.b1, g.a2, g.b2];
+      const fasce = [];
+      for (let i = 0; i < orari.length; i += 2) if (orari[i] || orari[i + 1]) fasce.push(`${fmtOra(orari[i]) || '—'}–${fmtOra(orari[i + 1]) || '—'}`);
+      return `<div class="box day chiuso" id="dc-${g.d}" data-act="oreapri" data-d="${g.d}">
+      <div class="dayh"><b>${etichetta(g.d)}</b><span>${m ? `Ore: <b>${fmtOre(m)}</b>` : '<small>nessuna ora</small>'}</span><span class="frec">▾</span></div>
+      <small>${[nota ? esc(nota) : '', fasce.join(' · ')].filter(Boolean).join(' · ') || 'Nessun orario inserito'}</small>
+      ${nonControllato(g) ? '<div class="nc">⚠️ Giorno non controllato: aprilo e verifica</div>' : ''}
+    </div>`;
+    }
     return `<div class="box day" id="dc-${g.d}">
       <div class="dayh"><b>${etichetta(g.d)}</b><label class="dcal" title="Cambia la data">📅<input type="date" data-d="${g.d}" data-k="d" value="${g.d}"></label><span id="ho-${g.d}"${m ? '' : ' hidden'}>Ore: <b id="h-${g.d}">${fmtOre(m)}</b></span>
-        <a class="x" data-act="oredel" data-d="${g.d}" title="Togli il giorno">✕</a></div>
+        ${passato(g) ? `<a class="frec" data-act="orechiudi" data-d="${g.d}" title="Chiudi il giorno">▴</a>` : ''}<a class="x" data-act="oredel" data-d="${g.d}" title="Togli il giorno">✕</a></div>
       ${viaggio2(g) ? `<div class="tgrid"><label>Inizio viaggio<select data-d="${g.d}" data-k="a1">${opzioni(g.a1)}</select></label>
         <label>Fine viaggio<select data-d="${g.d}" data-k="b1">${opzioni(g.b1)}</select></label></div>${g.a1 && !g.b1 ? '<small id="vh-' + g.d + '">Viaggio in corso: le ore si calcolano quando scrivi l\'ora di arrivo.</small>' : ''}` : `<div class="tgrid">
         <label>Da<select data-d="${g.d}" data-k="a1">${opzioni(g.a1)}</select></label>
@@ -172,8 +204,8 @@ const ORE = (() => {
       <label>Safety inspection</label>
       <div class="row">${seg('safety', 'ok', 'OK', o.safety)}${seg('safety', 'notok', 'NOT OK', o.safety)}</div>` : ''}
     </div>
-    ${o.giorni.map(cardGiorno).join('')}
-<button class="sec" data-act="oreday">+ Aggiungi giorno</button>
+    <button class="sec" data-act="oreday">+ Aggiungi giorno</button>
+    ${o.giorni.slice().reverse().map(cardGiorno).join('')}
     <div class="box">
       <small>Firma del tecnico</small>
       ${fs ? `<div class="sigprev"><img src="${thumb(fs)}" alt="Firma"></div><small>Firma salvata: viene usata in automatico.</small>` : ft ? `<div class="sigprev"><img src="${thumb(ft)}" alt="Firma"></div>` : '<small>Non ancora firmato.</small>'}
@@ -209,7 +241,7 @@ const ORE = (() => {
       upd((o, t) => { if (k === '__name' || k === 'cliente') return; if ((k === 'contatto' || k === 'bes') && o.auto && o.auto[k]) return; o[k] = v; });      // nomi e dati presi dalla cartella: non modificabili dal tecnico
     } else if (el.dataset.k === 'x') {
       const d = el.dataset.d, v = el.value;
-      upd(o => { const g = o.giorni.find(x => x.d === d); if (g) g.x = v; });
+      upd(o => { const g = o.giorni.find(x => x.d === d); if (g) { g.x = v; g.ok = true; } });
     }
   });
   document.addEventListener('change', e => {
@@ -232,7 +264,7 @@ const ORE = (() => {
           delete g.bk;
         }
       }
-      g[k] = v;
+      g[k] = v; g.ok = true;                                                       // toccato dal tecnico: controllato
       const h = document.getElementById('h-' + d); if (h) h.textContent = fmtOre(minuti(g));
       const ho = document.getElementById('ho-' + d); if (ho) ho.hidden = !minuti(g);
       const vh = document.getElementById('vh-' + d); if (vh && g.b1) vh.remove();
@@ -472,7 +504,7 @@ const ORE = (() => {
       if (t && t.rep) mostraPdf(await bGet(t.rep.key), t.rep.name);
       return false;
     },
-    ore(el) { ui.oid = el.dataset.id; ui.view = 'ore'; },
+    ore(el) { ui.oid = el.dataset.id; ui.view = 'ore'; aperti.clear(); },          // entrando, i giorni passati ripartono chiusi
     async oreback() { const t = await tGet(ui.oid); ui.view = t && t.status === 'open' ? 'trip' : 'detail'; ui.tid = ui.oid; },
     async oreset(el) {
       const k = el.dataset.k, v = el.dataset.v;
@@ -498,15 +530,21 @@ const ORE = (() => {
       if (t && t.ore && t.ore.giorni.some(x => x.d === n)) { ui.msg = `Il giorno ${fmtData(n)} c'è già.`; return; }
       await upd(o => {
         const g = o.giorni.find(x => x.d === d); if (!g) return;
-        g.d = n;
+        g.d = n; g.ok = true; if (aperti.delete(d)) aperti.add(n);
         o.skip = o.skip.filter(s => s !== n); if (!o.skip.includes(d)) o.skip.push(d);
         o.giorni.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
       });
     },
     async oretipo(el) {
       const d = el.dataset.d;
-      await upd(o => { const g = o.giorni.find(x => x.d === d); if (g) Object.assign(g, TIPICO); });
+      await upd(o => { const g = o.giorni.find(x => x.d === d); if (g) { Object.assign(g, TIPICO); g.ok = true; } });
     },
+    // giorno passato: aprirlo vale come «controllato» (l'avviso sparisce anche se non cambi niente)
+    async oreapri(el) {
+      const d = el.dataset.d; aperti.add(d);
+      await upd(o => { const g = o.giorni.find(x => x.d === d); if (g) g.ok = true; });
+    },
+    orechiudi(el) { aperti.delete(el.dataset.d); },
     async oredel(el) {
       const d = el.dataset.d;
       const t = await tGet(ui.oid), g = t.ore && t.ore.giorni.find(x => x.d === d);
@@ -517,6 +555,7 @@ const ORE = (() => {
       const oggi = iso(new Date());                    // la data è quella del momento in cui si preme il tasto
       const t0 = await tGet(ui.oid);
       if (!(await firmaSalvata()) && !(t0.ore && t0.ore.firmaTec)) { ui.msg = 'Prima firma il tecnico (riquadro «Firma del tecnico»), poi il cliente.'; return; }
+      if (!confermaRilascio(t0)) return false;
       const png = await chiediFirma('Firma del cliente');
       if (!png) return false;
       const id = ui.oid, key = `${id}/firma`;
@@ -544,6 +583,7 @@ const ORE = (() => {
     async oreunisci() {
       const t = await tGet(ui.oid); if (!t || !t.sid) { ui.msg = 'Questa trasferta non è assegnata dal titolare.'; return true; }
       if (!navigator.onLine || !SRV.on()) { ui.msg = 'Per unire i report serve la rete.'; return true; }
+      if (!confermaRilascio(t)) return false;
       busy(true);
       try {
         const S = await (await SRV.call('/api/ore/trasferta?uid=' + encodeURIComponent(t.sid), { timeout: 20000 })).json();
@@ -563,11 +603,13 @@ const ORE = (() => {
       busy(false); return true;
     },
     async orepdf() {
+      if (!confermaRilascio(await tGet(ui.oid))) return false;
       busy(true);
       try { await esporta(ui.oid, false); } catch (e) { ui.msg = 'Errore PDF: ' + (e.message || e); }
       busy(false); return true;
     },
     async oresrv() {
+      if (!confermaRilascio(await tGet(ui.oid))) return false;
       busy(true);
       try { await esporta(ui.oid, true); } catch (e) { ui.msg = 'Errore PDF: ' + (e.message || e); }
       busy(false); return true;
