@@ -139,11 +139,10 @@ const AUTH = (() => {
     if (!g('tec_url')) s('tec_url', DEFAULT_URL);
     locked = bioOn();
     if (loggedIn() && navigator.onLine) {
-      try {
-        const me = await (await SRV.call('/api/me', { timeout: 8000 })).json();
-        s('tec_user', JSON.stringify(me));
-      } catch (e) { /* offline o server spento: si va avanti con i dati in cache */ }
-      refresh().then(() => { if (ui.view === 'home') render(); });
+      // non si aspetta il server: la schermata compare subito con i dati salvati e si aggiorna quando arriva la risposta (rete debole = niente attesa)
+      SRV.call('/api/me', { timeout: 8000 }).then(r => r.json()).then(me => { s('tec_user', JSON.stringify(me)); })
+        .catch(() => { /* offline o server spento: si va avanti con i dati in cache */ })
+        .then(() => refresh()).then(() => { if (ui.view === 'home') render(); });
     }
     if (mustLock()) unlock().then(() => render()).catch(e => { if (e.revocata) ui.msg = 'Questo telefono non è più abilitato (PIN cambiato o accesso tolto): entra con utente e PIN.'; render(); });      // all'apertura prova subito a chiedere impronta/viso
   }

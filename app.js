@@ -478,6 +478,14 @@ function calendario(a, b) {
   return out.join('');
 }
 
+// meeting collegati alla trasferta dal titolare (v37; il server vecchio non manda il campo: non si vede nulla)
+function meetingBox(uid) {
+  const x = uid ? AUTH.trips().find(t => t.uid === uid) : null, l = x && Array.isArray(x.meeting) ? x.meeting : [];
+  if (!l.length) return '';
+  const oggi = isoD(new Date());
+  return `<div class="box"><b>🤝 Meeting</b>${l.map(m => `<div style="margin-top:6px${m.data < oggi ? ';opacity:.55' : ''}">${esc(m.data.slice(8, 10) + '/' + m.data.slice(5, 7))} <b>${esc(m.dalle || '')}${m.alle ? '–' + esc(m.alle) : ''}</b> · ${esc(m.titolo || '')}${m.luogo ? ' <small>(' + esc(m.luogo) + ')</small>' : ''}</div>`).join('')}</div>`;
+}
+
 async function viewTv() {
   const x = AUTH.trips().find(t => t.uid === ui.uid);
   if (!x) { ui.view = 'home'; return viewHome(); }
@@ -490,6 +498,7 @@ async function viewTv() {
   <small>${periodo(x.inizio, x.fine)}${x.luogo ? ' · ' + esc(x.luogo) : ''}${altri.length ? '<br>Con: ' + altri.map(esc).join(', ') : ''}</small>
   ${x.cartella_tecnico ? '' : '<div class="msg">⚠️ Cartella non ancora associata dal titolare: puoi lavorare normalmente, foto, collage e rapporti restano nel telefono e partono da soli appena la cartella viene associata.</div>'}
   <div class="box">${calendario(x.inizio, x.fine)}</div>
+  ${meetingBox(x.uid)}
   ${DOC.tripBox(x.uid, x.cartella_tecnico)}
   <div class="box">${ttSelect(x.uid, tt)}<small>Italia / EU / Extra EU: serve per il resoconto mensile delle ore.</small></div>
   <div class="box"><label>Rapporto ore del lavoro
@@ -511,6 +520,7 @@ async function viewTrip(id) {
   return `<h1>${esc(t.name)}</h1>
   ${t.sdir ? '' : '<div class="msg">⚠️ Cartella non ancora associata: tutto resta nel telefono finché il titolare non la associa.</div>'}
   <small>Collage: ${t.collages.length} · foto in attesa: ${t.pending.length}/${PER}</small>
+  ${meetingBox(t.sid)}
   <button data-act="cam">📷 Scatta foto</button>
   <button class="sec" data-act="gal">🖼️ Dalla galleria</button>
   <button class="sec" data-act="collage">Crea collage ora (1–2 foto)</button>
