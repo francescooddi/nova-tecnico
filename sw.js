@@ -1,4 +1,4 @@
-const V = 'nova-tecnico-v41';
+const V = 'nova-tecnico-v42';
 const FILES = ['./', './index.html', './offline.js', './app.js', './ore.js', './mensile.js', './documenti.js', './auth.js', './nserver.js', './notifiche.js', './pdf-lib.min.js', './modello_fosber.pdf', './modello_nova.pdf', './manifest.webmanifest', './sfondo.jpg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 // senza questi la versione nuova non si installa: resta quella vecchia, completa
 const ESSENZIALI = ['./index.html', './app.js'];

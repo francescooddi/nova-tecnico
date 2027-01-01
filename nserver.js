@@ -38,6 +38,11 @@ const SRV = (() => {
     { method: 'POST', body: blob, headers: { 'Content-Type': 'application/octet-stream' }, timeout: 120000 });
   const ping = async () => { const r = await call('/api/list?path=', { timeout: 8000 }); return r.json(); };
 
+  // nome del collage sul server: con più tecnici porta il nome utente (scontrini_mrossi_01.jpg), altrimenti i colleghi si sovrascrivono a vicenda
+  const nomeSrv = (t, c) => c.name.replace(/^(collage|scontrini)_/, 'scontrini' + (t.sfx || '') + '_');
+  // da inviare: mai salito, oppure salito con il vecchio nome senza utente (fino alla v41): riparte una volta sola
+  const daInviare = (t, c) => !c.sv || (!!t.sfx && c.sn !== nomeSrv(t, c));
+
   let busy = false, again = false;
   // invia tutto ciò che non è ancora sul server
   async function sync() {
@@ -70,9 +75,9 @@ const SRV = (() => {
             const b = await bGet(t0.rep.key);
             if (b) { await put(dir, t0.rep.name, b); n++; await mutate(t0.id, x => { if (x.rep && x.rep.key === t0.rep.key && x.rep.name === t0.rep.name) x.rep.sv = true; }); }
           }
-          for (const c0 of (t0.collages || []).filter(c => !c.sv)) {
+          for (const c0 of (t0.collages || []).filter(c => daInviare(t0, c))) {
             const b = await bGet(c0.key);
-            if (b) { await put(cart, c0.name.replace(/^collage_/, 'scontrini' + (t0.sfx || '') + '_'), b); n++; await mutate(t0.id, x => { const c = x.collages.find(k => k.key === c0.key && k.v === c0.v); if (c) c.sv = true; }); }
+            if (b) { const sn = nomeSrv(t0, c0); await put(cart, sn, b); n++; await mutate(t0.id, x => { const c = x.collages.find(k => k.key === c0.key && k.v === c0.v); if (c) { c.sv = true; c.sn = sn; } }); }
           }
           await statoInvia(t0.id);                                  // al titolare: trasferta chiusa? scontrini e report già su OneDrive?
         }
@@ -96,7 +101,7 @@ const SRV = (() => {
   }
   async function inCoda() {
     let q = 0;
-    for (const t of await tAll()) q += (t.rep && !t.rep.sv ? 1 : 0) + (t.collages || []).filter(c => !c.sv).length;
+    for (const t of await tAll()) q += (t.rep && !t.rep.sv ? 1 : 0) + (t.collages || []).filter(c => daInviare(t, c)).length;
     return q;
   }
   async function label() {
