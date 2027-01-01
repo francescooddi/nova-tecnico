@@ -635,7 +635,7 @@ const actions = {
     const l = (await tAll()).find(q => q.sid === x.uid);
     if (!l && !ttGet(x.uid)) { ui.msg = 'Scegli prima il tipo di trasferta (Italia, EU o Extra EU).'; return; }
     if (l) { if (l.status === 'open') { await kvSet('cur', l.id); ui.view = 'trip'; } else { ui.tid = l.id; ui.view = 'detail'; } return; }
-    const t = { id: 't' + Date.now(), sid: x.uid, name: clean(x.nome) || 'Trasferta', sdir: x.cartella_tecnico || '', sfx: (x.tecnici || []).length > 1 ? '_' + AUTH.user().username : '', inizio: x.inizio, fine: x.fine, luogo: x.luogo || '',
+    const t = { id: 't' + Date.now(), sid: x.uid, name: clean(x.nome) || 'Trasferta', sdir: x.cartella_tecnico || '', sfx: (x.tecnici || []).length > 1 ? '_' + AUTH.user().username : '', ut: '_' + AUTH.user().username, inizio: x.inizio, fine: x.fine, luogo: x.luogo || '',
       rtype: rtGet(x.uid), ttype: ttGet(x.uid), status: 'open', created: Date.now(), nPhoto: 0, nCollage: 0, photos: [], pending: [], collages: [], od: null };
     await tPut(t); await kvSet('cur', t.id); ui.view = 'trip'; sync();
   },

@@ -38,10 +38,12 @@ const SRV = (() => {
     { method: 'POST', body: blob, headers: { 'Content-Type': 'application/octet-stream' }, timeout: 120000 });
   const ping = async () => { const r = await call('/api/list?path=', { timeout: 8000 }); return r.json(); };
 
-  // nome del collage sul server: con più tecnici porta il nome utente (scontrini_mrossi_01.jpg), altrimenti i colleghi si sovrascrivono a vicenda
-  const nomeSrv = (t, c) => c.name.replace(/^(collage|scontrini)_/, 'scontrini' + (t.sfx || '') + '_');
+  // nome del collage sul server: sempre col nome utente (scontrini_mrossi_01.jpg), altrimenti i colleghi si sovrascrivono a vicenda.
+  // «ut» c'è nelle trasferte avviate dalla v43; in quelle di prima con un solo tecnico il nome resta senza utente (niente doppioni)
+  const suf = t => t.ut || t.sfx || '';
+  const nomeSrv = (t, c) => c.name.replace(/^(collage|scontrini)_/, 'scontrini' + suf(t) + '_');
   // da inviare: mai salito, oppure salito con il vecchio nome senza utente (fino alla v41): riparte una volta sola
-  const daInviare = (t, c) => !c.sv || (!!t.sfx && c.sn !== nomeSrv(t, c));
+  const daInviare = (t, c) => !c.sv || (!!suf(t) && c.sn !== nomeSrv(t, c));
 
   let busy = false, again = false;
   // invia tutto ciò che non è ancora sul server
