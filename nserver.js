@@ -72,7 +72,7 @@ const SRV = (() => {
           }
           for (const c0 of (t0.collages || []).filter(c => !c.sv)) {
             const b = await bGet(c0.key);
-            if (b) { await put(cart, c0.name.replace(/^collage_/, 'scontrini' + (t0.sfx || '') + '_'), b); n++; await mutate(t0.id, x => { const c = x.collages.find(k => k.key === c0.key); if (c) c.sv = true; }); }
+            if (b) { await put(cart, c0.name.replace(/^collage_/, 'scontrini' + (t0.sfx || '') + '_'), b); n++; await mutate(t0.id, x => { const c = x.collages.find(k => k.key === c0.key && k.v === c0.v); if (c) c.sv = true; }); }
           }
           await statoInvia(t0.id);                                  // al titolare: trasferta chiusa? scontrini e report già su OneDrive?
         }

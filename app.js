@@ -157,20 +157,40 @@ async function makeCollageBlob(blobs, crop) {
   return out;
 }
 
+const numC = c => +((/\/c(\d+)$/.exec(c.key) || [])[1] || 0);
 async function flush(id) {
   const t = await tGet(id);
   if (!t || !t.pending.length) return false;
   const blobs = [];
-  for (const k of t.pending) blobs.push(await bGet(k));
+  const keys = t.pending.slice(0, PER);                                // al massimo 3 foto per collage
+  for (const k of keys) blobs.push(await bGet(k));
   const crop = (await kvGet('crop')) !== false;
   const out = await makeCollageBlob(blobs, crop);
-  const n = t.nCollage + 1, key = `${t.id}/c${n}`, keys = [...t.pending];
+  const n = t.riusa || t.nCollage + 1, key = `${t.id}/c${n}`;          // collage disfatto: stesso numero e stesso nome, così su OneDrive sostituisce quello di prima
   await bPut(key, out);
   await mutate(id, x => {
-    x.nCollage = n; x.pending = [];
-    x.collages.push({ key, name: `scontrini_${pad2(n)}.jpg`, up: false, keys, crop });
+    x.nCollage = Math.max(x.nCollage, n); x.pending = x.pending.filter(k => !keys.includes(k)); delete x.riusa;
+    x.collages.push({ key, name: `scontrini_${pad2(n)}.jpg`, up: false, keys, crop, v: Date.now() });
+    x.collages.sort((a, b) => numC(a) - numC(b));
   });
   return true;
+}
+
+// «Rifai»: la foto nuova prende il posto di quella sbagliata
+async function rifaiFoto(vecchia, f) {
+  const id = await kvGet('cur');
+  if (!id || !f || !vecchia) return;
+  busy(true);
+  try {
+    const t = await tGet(id);
+    if (!t.pending.includes(vecchia)) throw new Error('La foto è già in un collage');
+    const n = t.nPhoto + 1, key = `${id}/p${n}`, sost = k => k === vecchia ? key : k;
+    await bPut(key, f);
+    await mutate(id, x => { x.nPhoto = n; x.photos = x.photos.map(sost); x.pending = x.pending.map(sost); });
+    await bDel(vecchia);
+  } catch (e) { ui.msg = 'Errore: ' + (e.message || e); }
+  busy(false);
+  await render();
 }
 
 async function addPhotos(files) {
@@ -183,7 +203,7 @@ async function addPhotos(files) {
       const n = t.nPhoto + 1, key = `${id}/p${n}`;
       await bPut(key, f);
       await mutate(id, x => { x.nPhoto = n; x.photos.push(key); x.pending.push(key); });
-      if (t.pending.length + 1 >= PER) await flush(id);
+      if (!t.riusa && t.pending.length + 1 >= PER) await flush(id);      // con un collage disfatto si aspetta «Rifai il collage»
     }
   } catch (e) { ui.msg = 'Errore: ' + (e.message || e); }
   busy(false);
@@ -326,7 +346,7 @@ async function sync() {
           t = await mutate(t.id, x => { x.od = f; });
         }
         await OD.upload(t.od.id, c0.name, await bGet(c0.key));
-        await mutate(t.id, x => { const c = x.collages.find(k => k.key === c0.key); if (c) c.up = true; });
+        await mutate(t.id, x => { const c = x.collages.find(k => k.key === c0.key && k.v === c0.v); if (c) c.up = true; });
       }
     }
     await kvSet('od_err', '');
@@ -511,19 +531,31 @@ async function viewTv() {
 
 const cropBtn = on => `<button class="sec small" data-act="togglecrop">✂️ Ritaglio automatico: ${on ? 'SÌ' : 'NO'}</button>`;
 
+// foto scattate e non ancora nel collage: si aprono, si rifanno, si eliminano
+async function attesaBox(t) {
+  const l = [];
+  for (const k of t.pending) { const b = await bGet(k); l.push(`<div class="fa">${b ? `<img src="${thumb(b)}" data-act="fotovedi" data-key="${esc(k)}" alt="Foto in attesa">` : '<small>foto non trovata</small>'}
+    <button class="sec small" data-act="fotorifai" data-key="${esc(k)}">🔄 Rifai</button><button class="red small" data-act="fotodel" data-key="${esc(k)}">🗑 Elimina</button></div>`); }
+  const dis = t.riusa ? `<div class="msg">✏️ Collage <b>scontrini_${pad2(t.riusa)}</b> disfatto: correggi le foto e poi tocca «Rifai il collage». Quello nuovo sostituisce quello di prima.</div>` : '';
+  if (!l.length) return dis;
+  return `${dis}<div class="box"><small>Foto in attesa: tocca una foto per vederla grande</small><div class="fatt">${l.join('')}</div></div>`;
+}
+const disfaBtn = (t, c) => t.status === 'open' && c.keys && c.keys.length && c.keys.every(k => t.photos.includes(k)) ? `<button class="sec small" data-act="disfa" data-id="${esc(t.id)}" data-key="${esc(c.key)}">↩️ Disfa collage</button>` : '';
+
 async function viewTrip(id) {
   const t = await tGet(id);
   const cropOn = (await kvGet('crop')) !== false;
   const last = t.collages[t.collages.length - 1];
-  const img = last ? `<div class="box"><small>Ultimo collage</small><br><img src="${thumb(await bGet(last.key))}" alt=""></div>` : '';
+  const img = last ? `<div class="box"><small>Ultimo collage</small><br><img src="${thumb(await bGet(last.key))}" alt="">${disfaBtn(t, last)}</div>` : '';
   const rt = t.rtype || 'fosber';
   return `<h1>${esc(t.name)}</h1>
   ${t.sdir ? '' : '<div class="msg">⚠️ Cartella non ancora associata: tutto resta nel telefono finché il titolare non la associa.</div>'}
   <small>Collage: ${t.collages.length} · foto in attesa: ${t.pending.length}/${PER}</small>
   ${meetingBox(t.sid)}
+  ${await attesaBox(t)}
   <button data-act="cam">📷 Scatta foto</button>
   <button class="sec" data-act="gal">🖼️ Dalla galleria</button>
-  <button class="sec" data-act="collage">Crea collage ora (1–2 foto)</button>
+  ${t.riusa ? (t.pending.length ? '<button data-act="collage">✅ Rifai il collage</button>' : '') : '<button class="sec" data-act="collage">Crea collage ora (1–2 foto)</button>'}
   ${rt !== 'none' ? `<button class="sec" data-act="ore" data-id="${t.id}">⏱ Ore di lavoro (${RT[rt]})</button>` : ''}
   ${t.sid ? ttSelect(t.sid, t.ttype || '') : ''}
   <label>Rapporto ore del lavoro<select data-rt="${esc(t.sid || '')}">${Object.keys(RT).map(k => `<option value="${k}"${k === rt ? ' selected' : ''}>${RT[k]}</option>`).join('')}</select></label>
@@ -543,7 +575,7 @@ async function viewDetail() {
     items.push(`<div class="box"><img src="${thumb(await bGet(c.key))}" alt="">
       <div class="row"><small>${esc(c.name)}${dest ? (c.up ? ' · ☁️ caricato' : ' · in coda') : ''}</small></div>
       <div class="row"><button class="sec small" data-act="save" data-key="${c.key}">Salva / condividi</button>
-      ${t.status === 'open' && c.keys ? `<button class="sec small" data-act="redo" data-key="${c.key}">${c.crop === false ? '✂️ Ritaglia' : 'Senza ritaglio'}</button>` : ''}</div></div>`);
+      ${t.status === 'open' && c.keys ? `<button class="sec small" data-act="redo" data-key="${c.key}">${c.crop === false ? '✂️ Ritaglia' : 'Senza ritaglio'}</button>` : ''}</div>${disfaBtn(t, c)}</div>`);
   }
   return `<h1>${esc(t.name)}</h1>
   <small>${t.status === 'closed' ? 'Chiusa' : 'In corso'} · ${t.collages.length} collage</small>
@@ -612,8 +644,34 @@ const actions = {
   async collage() {
     const id = await kvGet('cur');
     busy(true);
-    try { if (!(await flush(id))) ui.msg = 'Nessuna foto in attesa.'; } catch (e) { ui.msg = 'Errore: ' + e.message; }
+    try {
+      if (!(await flush(id))) ui.msg = 'Nessuna foto in attesa.';
+      while (((await tGet(id)) || { pending: [] }).pending.length >= PER) await flush(id);      // foto aggiunte mentre il collage era disfatto
+    } catch (e) { ui.msg = 'Errore: ' + e.message; }
     busy(false); sync();
+  },
+  async fotovedi(el) {
+    const b = await bGet(el.dataset.key); if (!b) return false;
+    const u = URL.createObjectURL(b), o = document.createElement('div'); o.className = 'ov fgr';
+    o.innerHTML = `<img src="${u}" alt="Foto"><button class="sec">✕ Chiudi</button>`;
+    o.addEventListener('click', () => { o.remove(); URL.revokeObjectURL(u); });
+    document.body.appendChild(o); return false;
+  },
+  fotorifai(el) { rifai = el.dataset.key; camr.click(); return false; },
+  async fotodel(el) {
+    if (!confirm('Eliminare questa foto?')) return false;
+    const id = await kvGet('cur'), k = el.dataset.key;
+    await mutate(id, x => { x.pending = x.pending.filter(q => q !== k); x.photos = x.photos.filter(q => q !== k); });
+    await bDel(k);
+  },
+  async disfa(el) {
+    const id = el.dataset.id, t = await tGet(id), c = t && t.collages.find(k => k.key === el.dataset.key);
+    if (!c || t.status !== 'open') return false;
+    if (t.riusa) { ui.msg = `Prima rifai il collage scontrini_${pad2(t.riusa)}, poi puoi disfarne un altro.`; await kvSet('cur', id); ui.view = 'trip'; return; }
+    for (const k of c.keys || []) if (!(await bGet(k))) throw new Error('foto originali non più disponibili');
+    if (!confirm('Disfare il collage? Le sue foto tornano in attesa: le correggi e rifai il collage, che sostituisce quello di prima.')) return false;
+    await mutate(id, x => { x.collages = x.collages.filter(k => k.key !== c.key); x.pending = [...c.keys, ...x.pending]; x.riusa = numC(c); });
+    await bDel(c.key); await kvSet('cur', id); ui.view = 'trip';
   },
   async togglecrop() { await kvSet('crop', (await kvGet('crop')) === false); },
   async redo(el) {
@@ -626,19 +684,20 @@ const actions = {
       const blobs = [];
       for (const k of c.keys) { const b = await bGet(k); if (!b) throw new Error('Foto originali non più disponibili'); blobs.push(b); }
       await bPut(c.key, await makeCollageBlob(blobs, crop));
-      await mutate(id, x => { const y = x.collages.find(k => k.key === c.key); y.crop = crop; y.up = false; y.sv = false; });
+      await mutate(id, x => { const y = x.collages.find(k => k.key === c.key); y.crop = crop; y.up = false; y.sv = false; y.v = Date.now(); });
     } catch (e) { ui.msg = 'Errore: ' + e.message; }
     busy(false); sync();
   },
   async close() {
-    if (!confirm('Chiudere la trasferta? Le foto originali verranno cancellate (restano i collage).')) return false;
-    const id = await kvGet('cur');
+    const id = await kvGet('cur'), t1 = await tGet(id);
+    const avv = t1 && t1.riusa && !t1.pending.length ? `\n\nATTENZIONE: il collage scontrini_${pad2(t1.riusa)} è stato disfatto e non rifatto. Se era già su OneDrive, lì resta quello di prima.` : '';
+    if (!confirm('Chiudere la trasferta? Le foto originali verranno cancellate (restano i collage).' + avv)) return false;
     busy(true);
     try {
-      await flush(id);
+      while (await flush(id));
       const t = await tGet(id);
       for (const k of t.photos) await bDel(k);
-      await mutate(id, x => { x.photos = []; x.pending = []; x.status = 'closed'; });
+      await mutate(id, x => { x.photos = []; x.pending = []; x.status = 'closed'; delete x.riusa; });
       await kvSet('cur', null);
       ui.view = 'detail'; ui.tid = id; ui.msg = 'Trasferta chiusa. Originali cancellati.';
     } catch (e) { ui.msg = 'Errore: ' + e.message; }
@@ -688,6 +747,9 @@ document.addEventListener('click', async ev => {
   try { if ((await f(el)) === false) return; } catch (e) { ui.msg = 'Errore: ' + (e.message || e); }
   render();
 });
+let rifai = '';                                                          // foto da sostituire con «Rifai»
+const camr = document.createElement('input'); camr.type = 'file'; camr.accept = 'image/*'; camr.setAttribute('capture', 'environment'); camr.hidden = true; document.body.appendChild(camr);
+camr.addEventListener('change', () => { const f = camr.files[0], k = rifai; camr.value = ''; rifai = ''; rifaiFoto(k, f); });
 for (const id of ['#cam', '#gal']) {
   $(id).addEventListener('change', e => { const fs = [...e.target.files]; e.target.value = ''; addPhotos(fs); });
 }
